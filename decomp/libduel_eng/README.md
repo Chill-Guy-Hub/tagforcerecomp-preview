@@ -242,3 +242,6 @@ The [native action dispatcher](../../docs/tf1effects/NATIVE_ACTION_DISPATCH.md)
 retains all103 consumer routes, low12-bit decoding and native result/flag ownership.
 The [sixteen-swap vanilla checkpoint](../../docs/tf1effects/BATCH03_RUNTIME_CHECKPOINT.md)
 records actual reach and verification limits separately from unit/native-graph tests.
+The [deferred-command receive/dispatch helper](../../docs/tf1effects/DEFERRED_COMMAND_DISPATCH.md)
+retains all32 command contracts, preparation-before-admission effects and
+count-derived completion copies, including native polling/error paths.

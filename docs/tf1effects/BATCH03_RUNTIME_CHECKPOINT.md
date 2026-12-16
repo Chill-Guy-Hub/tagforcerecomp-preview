@@ -43,3 +43,22 @@ finds2836 tree swaps and16 new compared with the site. The official Windows
 above does not relabel that unavailable gate as passing. Original game bytes,
 save data, captures, generated code and private command/evidence archives are
 not included in the public patch.
+
+## Seventeen-swap replay supplement
+
+Private vanilla session `sessao_20261216_234629` enables all seventeen batch03
+swaps. The executable actually replayed has SHA-256
+`b9a6181fa37fed471013216e918975aee075550c85a32487cfadb0e7f3e3a882`.
+The same 145 ordinary commands finish at the reference frames, all fourteen
+BMP captures are byte-identical, and normal quit is acknowledged at frame 7564.
+There is no pending command or remaining game process. The three original
+save-file hashes remain unchanged. No plugin is loaded and no mismatch or crash
+is reported. This uses the same private baseline compatibility overlays.
+
+The six reached swaps and their comparison limits are exactly those in the
+table above. `ReceiveAndDispatchDeferredCommand` is not reached; the other ten
+unreached swaps remain unreached too. Its original-instruction corpus and
+bounded native-graph tests provide separate evidence, not in-game coverage.
+The source-specific official static check finds 2837 tree swaps and seventeen
+new swaps. The final mirror rebuild passes; the official Windows session gate
+still stops at missing `C:\msys64`.
