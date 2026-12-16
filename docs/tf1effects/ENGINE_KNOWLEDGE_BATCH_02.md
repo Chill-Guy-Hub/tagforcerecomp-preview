@@ -76,3 +76,17 @@ completed through capture frame 11257 with no mismatch/crash reported. Its
 final BMP was byte-identical to the original-only reference and real save-file
 hashes were unchanged. No new callback was reached in this recording. This
 is compatibility evidence and adds no in-game callback differential coverage.
+
+## Additional execution observation after merge
+
+A separate isolated vanilla Story duel against Hiro was entered with ordinary
+controller inputs in recording `sessao_20261216_084930`. At frame 6663, two
+batch callbacks were reached: `SourceGateOtherZone10Positive` and
+`SourceZoneAdjustedCountNonpositive`. The game continued to player turn two
+and was closed normally through the existing controller protocol at frame
+7564. Original save hashes remained unchanged. This was a partial duel, with
+no mods or memory writes by the controller. These two effectful registrations
+have no purity/regions declaration, so the engine did not compare their
+results with the originals. This adds execution coverage for two callbacks,
+not runtime equivalence. The earlier 232837 replay's zero-hit result remains
+unchanged.

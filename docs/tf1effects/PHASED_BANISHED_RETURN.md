@@ -117,3 +117,10 @@ registration asserts no purity or writable regions, so in-game differential
 comparison is skipped by the existing verifier. Actual runtime coverage remains
 unverified. Full batch build/replay outcomes are reported separately before
 submission. This function is not counted as integrated merely from local tests.
+
+A subsequent private Linux mirror build containing this function and the two
+deferred-envelope callers succeeded as `KnowledgeBatch03Checkpoint.exe`.
+The same documented baseline-only overlays remain necessary. The official
+session command still stops at the missing Windows MSYS2 path on this host;
+this build does not establish an unmodified official-session PASS or actual
+in-game execution coverage of this continuation.
