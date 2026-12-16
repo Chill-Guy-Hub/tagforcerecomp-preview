@@ -223,3 +223,6 @@ coordinate/register results. Its no-write leaf is eligible for r2 verification.
 The [native summon-action constructor](../../docs/tf1effects/NATIVE_SUMMON_CONSTRUCTOR.md)
 preserves guest record widths/order, source aliases, physical-key lookup and
 submission ownership without inferring summon-method provenance.
+The [source-frame admission gate](../../docs/tf1effects/SOURCE_FRAME_ADMISSION.md)
+retains repeated category queries, exact numeric exception sets and the full
+nine-bit physical signature, including native raw position reads.
