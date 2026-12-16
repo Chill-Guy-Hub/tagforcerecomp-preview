@@ -212,3 +212,6 @@ original-MIPS tests separately from queue completion and runtime coverage.
 The [native byte forwarders and argument publisher](../../docs/tf1effects/NATIVE_BYTE_FORWARDERS.md)
 retain tail-call and indirect-call ABI behavior without assigning event meanings
 to opaque published words.
+The [resolver setup flags and counters](../../docs/tf1effects/RESOLVER_SETUP_COUNTERS.md)
+retain repeated classification calls, mutable context reads, native key updates
+and the original residual result contract.

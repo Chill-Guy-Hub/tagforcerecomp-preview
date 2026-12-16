@@ -1,7 +1,7 @@
 /* EU deferred envelopes. Provider ownership and queue completion stay native.
  */
 #include "callback_frame.h"
-#include "next_callbacks.h"
+#include "native_call.h"
 namespace {
 using namespace duel_eng;
 namespace ctx = duel_eng::next_callbacks;
@@ -83,10 +83,7 @@ constexpr uint32_t kSnapshots = 0x111E40, kActive = 0x111D30;
 uint32_t upperAddress(SwapCtx &x, uint32_t offset) {
   return (x.addr(offset) + 0x8000u) & 0xFFFF0000u;
 }
-void callAt(SwapCtx &x, uint32_t callee, uint32_t returnOffset) {
-  x.c->r[31] = x.addr(returnOffset);
-  ctx::call(x, callee);
-}
+using ctx::callAt;
 void copyAt(SwapCtx &x, uint32_t destination, uint32_t source, uint32_t length,
             uint32_t returnOffset) {
   x.c->r[4] = destination;
