@@ -238,3 +238,7 @@ scratch-register results, without treating this mask as physical identity.
 The [pending-notification eligibility helper](../../docs/tf1effects/NOTIFICATION_ELIGIBILITY.md)
 retains ordered skip/terminal decisions, independent ID sets and native predicate
 boundaries. Its original internal table labels remain generated.
+The [native action dispatcher](../../docs/tf1effects/NATIVE_ACTION_DISPATCH.md)
+retains all103 consumer routes, low12-bit decoding and native result/flag ownership.
+The [sixteen-swap vanilla checkpoint](../../docs/tf1effects/BATCH03_RUNTIME_CHECKPOINT.md)
+records actual reach and verification limits separately from unit/native-graph tests.
