@@ -80,10 +80,8 @@ public:
 constexpr uint32_t kRouteSlot = 0x111D38, kSequence = 0x112280;
 constexpr uint32_t kSnapshots = 0x111E40, kActive = 0x111D30;
 // Native LUI residue for a relocated signed-low address pair.
-uint32_t upperAddress(SwapCtx &x, uint32_t offset) {
-  return (x.addr(offset) + 0x8000u) & 0xFFFF0000u;
-}
 using ctx::callAt;
+using ctx::upperAddress;
 void copyAt(SwapCtx &x, uint32_t destination, uint32_t source, uint32_t length,
             uint32_t returnOffset) {
   x.c->r[4] = destination;

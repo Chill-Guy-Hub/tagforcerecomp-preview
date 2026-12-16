@@ -215,3 +215,5 @@ to opaque published words.
 The [resolver setup flags and counters](../../docs/tf1effects/RESOLVER_SETUP_COUNTERS.md)
 retain repeated classification calls, mutable context reads, native key updates
 and the original residual result contract.
+The [native action-queue pump](../../docs/tf1effects/NATIVE_ACTION_QUEUE_PUMP.md)
+retains queue compaction, mutable stage fallthrough and native dispatch ownership.

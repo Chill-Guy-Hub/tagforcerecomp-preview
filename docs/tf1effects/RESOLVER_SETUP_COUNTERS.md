@@ -140,3 +140,11 @@ These are bounded caller/native-key results. Real database semantics, full
 resolver/admission integration, actual in-game entrypoint coverage and the
 official Windows recorded-session gate are separate requirements. No runtime
 or full-game equivalence is inferred from host instruction coverage.
+
+The seven-function and subsequent eight-function private Linux mirror game
+builds succeeded, alongside strict GCC/MinGW compilation and the static scanner.
+The same documented baseline-only overlays remain necessary. The official
+Windows session gate still stops at missing MSYS2 on this host. The eight-swap
+vanilla partial-duel run retained matching captures and unchanged original
+saves, but **did not reach this resolver function**. No in-game resolver
+verification or Windows-gate success is claimed.

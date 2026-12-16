@@ -44,7 +44,16 @@ class CallerOracle:
     Relocation accepts only fixture-declared module-relative LUI targets.
     """
 
-    def __init__(self, prx, library, root, externals, relocated_targets, native=None):
+    def __init__(
+        self,
+        prx,
+        library,
+        root,
+        externals,
+        relocated_targets,
+        native=None,
+        relocation_pairs=None,
+    ):
         with open(prx, "rb") as source:
             self.data = source.read()
         assert hashlib.sha256(self.data).hexdigest() == PRX_SHA256
@@ -53,6 +62,7 @@ class CallerOracle:
         self.externals = set(externals)
         self.native = native or {}
         self.targets = set(relocated_targets)
+        self.relocation_pairs = relocation_pairs or {}
         self.visited = {off: set() for off in [root[0], *self.native]}
         self.boundaries = self.externals | set(self.native)
         self.callback_error = None
@@ -131,7 +141,10 @@ class CallerOracle:
                 )
             elif instruction >> 26 == 15:
                 reg = (instruction >> 16) & 31
-                for k in range(j + 1, len(words)):
+                candidates = self.relocation_pairs.get(
+                    (off, j), range(j + 1, len(words))
+                )
+                for k in candidates:
                     low = words[k]
                     if (
                         low >> 26 in (9, 32, 35, 36, 37, 40, 41, 43)
