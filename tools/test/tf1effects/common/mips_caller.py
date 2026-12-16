@@ -53,6 +53,7 @@ class CallerOracle:
         relocated_targets,
         native=None,
         relocation_pairs=None,
+        literal_lui=None,
     ):
         with open(prx, "rb") as source:
             self.data = source.read()
@@ -63,6 +64,7 @@ class CallerOracle:
         self.native = native or {}
         self.targets = set(relocated_targets)
         self.relocation_pairs = relocation_pairs or {}
+        self.literal_lui = literal_lui or {}
         self.visited = {off: set() for off in [root[0], *self.native]}
         self.boundaries = self.externals | set(self.native)
         self.callback_error = None
@@ -140,6 +142,9 @@ class CallerOracle:
                     ((self.base + ((instruction & 0x3FFFFFF) << 2)) >> 2) & 0x3FFFFFF
                 )
             elif instruction >> 26 == 15:
+                if (off, j) in self.literal_lui:
+                    assert instruction & 65535 == self.literal_lui[(off, j)]
+                    continue
                 reg = (instruction >> 16) & 31
                 candidates = self.relocation_pairs.get(
                     (off, j), range(j + 1, len(words))

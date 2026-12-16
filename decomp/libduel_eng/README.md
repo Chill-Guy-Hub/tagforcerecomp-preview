@@ -217,3 +217,6 @@ retain repeated classification calls, mutable context reads, native key updates
 and the original residual result contract.
 The [native action-queue pump](../../docs/tf1effects/NATIVE_ACTION_QUEUE_PUMP.md)
 retains queue compaction, mutable stage fallthrough and native dispatch ownership.
+The [physical-key locator](../../docs/tf1effects/PHYSICAL_KEY_LOCATOR.md)
+retains field/off-field/Hand/snapshot precedence, zero-ID distinctions and native
+coordinate/register results. Its no-write leaf is eligible for r2 verification.
