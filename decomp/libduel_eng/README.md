@@ -250,3 +250,9 @@ Ten [command producers](../../docs/tf1effects/COMMAND_PRODUCERS.md) preserve the
 original queue protocol25/2A/30/36/37/38/52 packing, predicate order, signed
 bounds and local slot-bit mutation. Their whole native contracts are documented
 per entry; protocol numbers carry no speculative gameplay interpretation.
+
+Six further [queue protocol steps](../../docs/tf1effects/QUEUE_PROTOCOL_STEPS.md)
+cover protocol5A phase reentry, paired ordinal queries, two protocol3F packet
+forms, protocol3B gating and its unknown0C halfword reader. Each real root has
+a separate contract; unreachable physical words and bounded provider limits
+are explicit.

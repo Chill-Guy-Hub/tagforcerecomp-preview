@@ -27,7 +27,11 @@ enum class Command : uint16_t {
   Protocol36 = 0x36,
   Protocol37 = 0x37,
   Protocol38 = 0x38,
-  SetPlayerBit1 = 0x52
+  SetPlayerBit1 = 0x52,
+  Protocol3B = 0x3B,
+  Protocol3F = 0x3F,
+  Protocol57 = 0x57,
+  Protocol5A = 0x5A
 };
 constexpr uint32_t kOwnerFlag = 0x8000, kHalfMask = 0xFFFF;
 constexpr uint32_t kKind1 = 0x100, kSourceKind = 0xA00;
@@ -247,6 +251,230 @@ void queueCommand38ForMatchingEffect(SwapCtx &x) {
   enqueue(x, 0x09F2D034, code, packed, 0, 0);
 }
 
+namespace step_fn {
+constexpr uint32_t FinishPhase = offsetOf(0x09F2BDF8);
+constexpr uint32_t LookupOrdinal = offsetOf(0x09EB3020);
+constexpr uint32_t ResolveCoordinate = offsetOf(0x09F42E1C);
+constexpr uint32_t Notify = offsetOf(0x09F15694);
+constexpr uint32_t FindZoneF = offsetOf(0x09F4A814);
+constexpr uint32_t QueryFC1C8 = 0xFC1C8, QueryFC1F0 = 0xFC1F0;
+constexpr uint32_t EffectiveId = offsetOf(0x09F4ABF0);
+constexpr uint32_t SlotUnknown0C = offsetOf(0x09F4A9D4);
+constexpr uint32_t LocateSourceLink = offsetOf(0x09F45B50);
+} // namespace step_fn
+constexpr uint32_t kStepPhase = 0x10CF88, kUnknownCount111CB4 = 0x111CB4;
+constexpr uint32_t kPhysicalMetadata = 0x110458, kPhysicalIdMask = 0x1FFF;
+constexpr uint32_t kSpecialSlotCard = 5292, kNoSourceLink = 0xFFFF;
+constexpr uint32_t kPhaseFinish = 126, kPhaseSubmit = 127, kPhaseInitial = 128;
+constexpr uint32_t kCoordinate11 = 11, kCoordinate11PacketBits = 0x16;
+constexpr uint32_t kZoneFPacketBits = 0x1E, kDestinationPacketBits = 0x1A;
+constexpr uint32_t kFalseFlagBit = 0x40, kPackedKeyMask = 0x3FF;
+constexpr uint32_t kPackedKeyShift = 6, kCommand3FNotification = 36;
+constexpr uint32_t kPropertyTrueCoordinate = 12, kPropertyFalseCoordinate = 13;
+constexpr uint32_t kOrdinalPacketParameter = 13;
+struct PackedDescriptor {
+  uint8_t unknown00, flags;
+  uint16_t serialAndFlags;
+};
+struct SlotHalfword0C {
+  uint8_t unknown00[12];
+  uint16_t unknown0C;
+};
+static_assert(sizeof(PackedDescriptor) == 4 &&
+              offsetof(PackedDescriptor, serialAndFlags) == 2);
+static_assert(sizeof(SlotHalfword0C) == 14 &&
+              offsetof(SlotHalfword0C, unknown0C) == 12);
+
+/** Read the physical key's low bit from the descriptor flags. Higher card-id,
+ * serial and flag bits in the same bytes must not leak into the key. */
+uint32_t descriptorLowBit(SwapCtx &x, uint32_t address) {
+  return (x.at<PackedDescriptor>(address).flags >> 5) & 1u;
+}
+
+/** Extract the eight-bit descriptor serial contribution, already shifted left
+ * once. This is the actual compact wire key, not an arbitrary card ID. */
+uint32_t descriptorSerialPart(SwapCtx &x, uint32_t address) {
+  return ((x.at<PackedDescriptor>(address).serialAndFlags >> 6) & 255u) * 2u;
+}
+
+/** Execute the whole phase7E/7F/80 protocol5A step. Phase7F submits, returns7E;
+ * phase7E delegates completion and returns0. Phase80 returns7F with no call.
+ * Other phases return0. Never rewrite shared phase or normalize the phase80
+ * result. Only phase7E/7F dereference the context; branch-likely slots matter.
+ */
+void advanceCommand5APhase(SwapCtx &x) {
+  CallbackFrame<0> frame(x);
+  const uint32_t context = x.arg(0);
+  const uint32_t phase = x.c->r[5] = x.at<uint32_t>(x.addr(kStepPhase));
+  if (phase == kPhaseFinish) {
+    x.ret(ctx::source(x, context));
+    x.c->r[4] = x.c->r[2] & 1u;
+    invoke(x, step_fn::FinishPhase, 0x09EE6D30);
+    x.ret(0);
+  } else if (phase == kPhaseSubmit) {
+    const uint32_t code =
+        0x5A | ((ctx::source(x, context) & 1u) ? kOwnerFlag : 0);
+    x.ret(code);
+    enqueue(x, 0x09EE6D1C, code, 1, 0, 0);
+    x.ret(kPhaseFinish);
+  } else {
+    x.c->r[3] = kPhaseInitial;
+    x.ret(phase == kPhaseInitial ? kPhaseSubmit : 0);
+  }
+}
+
+/** Walk the captured count backward, querying EACH ordinal twice. The low
+ * physical-key bit comes from the first returned record and its serial part
+ * from the second. Preserve calls/mutations between the reads and do not cache
+ * either pointer. The signed loop uses wrapping decrement without a new cap. */
+void queueCommand57ForOrdinals(SwapCtx &x) {
+  CallbackFrame<3> frame(x);
+  const uint32_t owner = x.arg(0);
+  x.c->r[3] = x.at<uint32_t>(x.addr(kUnknownCount111CB4));
+  uint32_t index = x.c->r[3] - 1u;
+  x.c->r[18] = owner;
+  x.c->r[17] = index;
+  while (static_cast<int32_t>(index) >= 0) {
+    x.c->r[4] = index + 1u;
+    invoke(x, step_fn::LookupOrdinal, 0x09F2B06C);
+    const uint32_t flags = x.at<PackedDescriptor>(x.c->r[2]).flags;
+    x.c->r[4] = index + 1u;
+    x.ret(flags << 26);
+    x.c->r[16] = (flags >> 5) & 1u;
+    invoke(x, step_fn::LookupOrdinal, 0x09F2B080);
+    const uint32_t serial = descriptorSerialPart(x, x.c->r[2]);
+    x.c->r[3] = x.c->r[16] + serial;
+    const uint32_t code = header(Command::Protocol57, owner);
+    x.ret(code);
+    enqueue(x, 0x09F2B0BC, code, kOrdinalPacketParameter, x.c->r[3], 0);
+    x.c->r[17] = --index;
+  }
+}
+
+/** Resolve coordinate11, pack its current descriptor into protocol3F, then
+ * notify36 with zero payload. The notification retains the queue's residual
+ * args2/3 and full return effects; neither call is skipped on queue failure.
+ * Original arg2 is Boolean only in its equality-to-zero sense. */
+void queueCommand3FFromCoordinate11(SwapCtx &x) {
+  CallbackFrame<2> frame(x);
+  const uint32_t owner = x.arg(0), index = x.arg(1), flag = x.arg(2);
+  savedArguments(x, {flag, owner});
+  x.c->r[5] = kCoordinate11;
+  x.c->r[6] = index;
+  invoke(x, step_fn::ResolveCoordinate, 0x09F2E88C);
+  const uint32_t low = descriptorLowBit(x, x.c->r[2]);
+  const uint32_t key = descriptorSerialPart(x, x.c->r[2]) + low;
+  x.c->r[3] = flag == 0 ? kFalseFlagBit : 0;
+  x.ret(x.c->r[3] | kDestinationPacketBits | low);
+  enqueue(x, 0x09F2E8EC, static_cast<uint32_t>(Command::Protocol3F),
+          ((key & kPackedKeyMask) << kPackedKeyShift) |
+              kCoordinate11PacketBits | (owner & 1u),
+          x.c->r[2], 0);
+  x.c->r[4] = kCommand3FNotification;
+  x.c->r[5] = 0;
+  invoke(x, step_fn::Notify, 0x09F2E8F8);
+}
+
+/** Use native ZoneF lookup only as a signed success gate. Query card property
+ * from metadata indexed by the ORIGINAL raw UID, not the found position or
+ * owner. Nonzero property selects12, zero selects13. Queue3F truncates the
+ * encoded UID to10 bits and owner to1 bit; success returns1 regardless of the
+ * queue's residual result. Original native metadata arithmetic wraps32 bits. */
+void queueCommand3FForZoneFKey(SwapCtx &x) {
+  CallbackFrame<2> frame(x);
+  const uint32_t owner = x.arg(0), uid = x.arg(1);
+  savedArguments(x, {uid, owner});
+  invoke(x, step_fn::FindZoneF, 0x09F2F9CC);
+  if (static_cast<int32_t>(x.c->r[2]) < 0) {
+    x.ret(0);
+    return;
+  }
+  x.c->r[3] = uid * 4u;
+  x.ret(x.at<uint16_t>(x.addr(kPhysicalMetadata) + uid * 4u));
+  x.c->r[4] = x.c->r[2] & kPhysicalIdMask;
+  invoke(x, step_fn::QueryFC1C8, 0x09F2F9F0);
+  const uint32_t zone =
+      x.c->r[2] ? kPropertyTrueCoordinate : kPropertyFalseCoordinate;
+  const uint32_t packed = ((uid & kPackedKeyMask) << kPackedKeyShift) |
+                          kZoneFPacketBits | (owner & 1u);
+  x.c->r[3] = packed;
+  x.ret((zone << 1) | (owner & 1u));
+  enqueue(x, 0x09F2FA30, static_cast<uint32_t>(Command::Protocol3F), packed,
+          x.c->r[2], 0);
+  x.ret(1);
+}
+
+/** Read only the low halfword at field-slot+0C after the original effective-ID
+ * and property gates. Requery the effective ID after the property call. The
+ * special ID5292 requires signed slot<5 and a low16 source-link result !=FFFF.
+ * All failures return0; success retains the original owner-stride HI/LO and
+ * scratch address residues. No value is inferred for the unknown slot field. */
+void readSlotUnknown0CAfterProperty(SwapCtx &x) {
+  CallbackFrame<2> frame(x);
+  const uint32_t owner = x.arg(0), slot = x.arg(1);
+  savedArguments(x, {slot, owner});
+  invoke(x, step_fn::EffectiveId, 0x09F4A9F0);
+  x.c->r[4] = x.c->r[2];
+  invoke(x, step_fn::QueryFC1F0, 0x09F4A9F8);
+  if (!x.c->r[2]) {
+    x.ret(0);
+    return;
+  }
+  x.c->r[4] = owner;
+  x.c->r[5] = slot;
+  invoke(x, step_fn::EffectiveId, 0x09F4AA0C);
+  x.c->r[3] = kSpecialSlotCard;
+  if (x.c->r[2] == kSpecialSlotCard) {
+    x.c->r[1] = static_cast<int32_t>(slot) < kMonsterZoneEnd;
+    if (!x.c->r[1]) {
+      x.ret(0);
+      return;
+    }
+    x.c->r[4] = owner;
+    x.c->r[5] = slot;
+    invoke(x, step_fn::LocateSourceLink, 0x09F4AA38);
+    x.c->r[3] = x.c->r[2] & kHalfMask;
+    x.ret(kNoSourceLink);
+    if (x.c->r[3] == kNoSourceLink) {
+      x.ret(0);
+      return;
+    }
+  }
+  const uint32_t ownerBytes = (owner & 1u) * kPlayerRecordStride;
+  const uint32_t base = x.moved(kFieldCardSlots, kModuleBase) + ownerBytes;
+  x.c->hi = 0;
+  x.c->lo = ownerBytes;
+  x.c->r[3] = base + offsetof(SlotHalfword0C, unknown0C);
+  x.c->r[4] = ownerBytes;
+  x.ret(x.at<SlotHalfword0C>(base + slot * kFieldCardSlotStride).unknown0C);
+}
+
+/** Queue3B after the original effective-ID/property check. A nonzero arg2
+ * forces mode1; zero requires the native unknown0C gate, and emits mode0 only
+ * for a nonzero result. Preserve queue residues or the rejecting gate's exact
+ * zero result, instead of claiming unconditional success. */
+void queueCommand3BAfterProperty(SwapCtx &x) {
+  CallbackFrame<3> frame(x);
+  const uint32_t owner = x.arg(0), slot = x.arg(1), force = x.arg(2);
+  savedArguments(x, {force, slot, owner});
+  invoke(x, step_fn::EffectiveId, 0x09F306E0);
+  x.c->r[4] = x.c->r[2];
+  invoke(x, step_fn::QueryFC1F0, 0x09F306E8);
+  if (!x.c->r[2])
+    return;
+  if (!force) {
+    x.c->r[4] = owner;
+    x.c->r[5] = slot;
+    invoke(x, step_fn::SlotUnknown0C, 0x09F3072C);
+    if (!x.c->r[2])
+      return;
+  }
+  const uint32_t code = header(Command::Protocol3B, owner);
+  x.ret(code);
+  enqueue(x, force ? 0x09F3071C : 0x09F30758, code, slot & kHalfMask,
+          force ? 1 : 0, 0);
+}
+
 // Keep "({" together for the official source scanner.
 // clang-format off
 SwapReg reg_QueueCommand30WithSignedOwner({"libduel_eng.QueueCommand30WithSignedOwner", "libduel_eng",
@@ -274,5 +502,11 @@ SwapReg reg_QueueCommand37ForEffectKind({"libduel_eng.QueueCommand37ForEffectKin
      offsetOf(0x09F2CF44), queueCommand37ForEffectKind});
 SwapReg reg_QueueCommand38ForMatchingEffect({"libduel_eng.QueueCommand38ForMatchingEffect", "libduel_eng",
      offsetOf(0x09F2CFDC), queueCommand38ForMatchingEffect});
+SwapReg reg_Phase5A({"libduel_eng.AdvanceCommand5APhase", "libduel_eng", offsetOf(0x09EE6CAC), advanceCommand5APhase});
+SwapReg reg_Ordinal57({"libduel_eng.QueueCommand57ForOrdinals", "libduel_eng", offsetOf(0x09F2B03C), queueCommand57ForOrdinals});
+SwapReg reg_Coordinate3F({"libduel_eng.QueueCommand3FFromCoordinate11", "libduel_eng", offsetOf(0x09F2E868), queueCommand3FFromCoordinate11});
+SwapReg reg_Key3F({"libduel_eng.QueueCommand3FForZoneFKey", "libduel_eng", offsetOf(0x09F2F9B0), queueCommand3FForZoneFKey});
+SwapReg reg_Unknown0C({"libduel_eng.ReadSlotUnknown0CAfterProperty", "libduel_eng", offsetOf(0x09F4A9D4), readSlotUnknown0CAfterProperty});
+SwapReg reg_Property3B({"libduel_eng.QueueCommand3BAfterProperty", "libduel_eng", offsetOf(0x09F306BC), queueCommand3BAfterProperty});
 // clang-format on
 } // namespace

@@ -1,4 +1,6 @@
-# Engine knowledge batch03: sixteen-swap runtime checkpoint
+# Engine knowledge batch03 runtime checkpoints
+
+## Sixteen-swap checkpoint
 
 Private vanilla session `sessao_20261216_232038` runs the sixteen new batch03
 swaps on the `78b90c914c9601839991c0b3309b3bbbb610ad5f` baseline. The executable
@@ -89,3 +91,28 @@ sessao_20261217_000521` still stops at missing `C:\msys64`; it is not reported
 as passing. Full caller/native-helper tests of the producers are documented
 [separately](COMMAND_PRODUCERS.md). This partial Story duel does not prove
 full-duel or arbitrary-provider equivalence.
+
+## Thirty-three-swap replay supplement
+
+Private vanilla session `sessao_20261217_002423` enables all 33 new swaps.
+The executable actually replayed has SHA-256
+`f50dd178684b225e7bbfff3abb4638cd0d2d944444aee794d9b5a9e52851aefd`.
+The same 145 ordinary commands complete at the reference frames and all
+fourteen BMP captures are byte-identical to the 27-swap reference. Normal quit
+is acknowledged at frame 7564; launcher and controller exit0, no command is
+pending, and the original three save hashes remain unchanged. No plugin is
+loaded; there is no reported mismatch or crash. The same private baseline
+compatibility overlays are used for the Linux/Wine mirror build.
+
+The seven reached swaps are the same as in the 27-swap replay. None of the
+six new queue steps/slot reader is reached. They and the twenty earlier
+unreached swaps remain without gameplay execution proof. Only
+`LocatePhysicalCardKey` is eligible for the pure/r2 engine comparison (matching
+verify selector, no mismatch reported, success count unlogged); the other six
+reached effectful callbacks have execution/compatibility evidence only.
+
+The final mirror build and source-specific official static check pass, finding
+2853 tree swaps and 33 new. Official `check --session
+sessao_20261217_002423` still stops at missing `C:\msys64` and is not reported
+as passing. [Whole queue-step tests](QUEUE_PROTOCOL_STEPS.md) are separate
+evidence; this partial Story duel does not prove complete-duel equivalence.
