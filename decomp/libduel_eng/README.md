@@ -209,3 +209,6 @@ The [batch validation summary](../../docs/tf1effects/ENGINE_KNOWLEDGE_BATCH_02.m
 The [deferred-envelope callers](../../docs/tf1effects/DEFERRED_ENVELOPES.md)
 preserve native provider/submission boundaries and document their bounded
 original-MIPS tests separately from queue completion and runtime coverage.
+The [native byte forwarders and argument publisher](../../docs/tf1effects/NATIVE_BYTE_FORWARDERS.md)
+retain tail-call and indirect-call ABI behavior without assigning event meanings
+to opaque published words.
