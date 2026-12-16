@@ -232,3 +232,6 @@ visibility/serial writes, including mutable guest stack locals.
 The [command29 source reorder consumer](../../docs/tf1effects/SOURCE_REORDER_CONSUMER.md)
 preserves counted-source rotation, full-key Hand lookup, notification waits and
 the nine-bit reference/metadata ring without inferring an effect operation.
+The [context-side mask](../../docs/tf1effects/CONTEXT_SIDE_MASK.md) preserves live
+target decoding and the complete literal ID override families, including native
+scratch-register results, without treating this mask as physical identity.
