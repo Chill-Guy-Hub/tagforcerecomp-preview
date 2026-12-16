@@ -235,3 +235,6 @@ the nine-bit reference/metadata ring without inferring an effect operation.
 The [context-side mask](../../docs/tf1effects/CONTEXT_SIDE_MASK.md) preserves live
 target decoding and the complete literal ID override families, including native
 scratch-register results, without treating this mask as physical identity.
+The [pending-notification eligibility helper](../../docs/tf1effects/NOTIFICATION_ELIGIBILITY.md)
+retains ordered skip/terminal decisions, independent ID sets and native predicate
+boundaries. Its original internal table labels remain generated.
