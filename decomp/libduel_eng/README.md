@@ -226,3 +226,6 @@ submission ownership without inferring summon-method provenance.
 The [source-frame admission gate](../../docs/tf1effects/SOURCE_FRAME_ADMISSION.md)
 retains repeated category queries, exact numeric exception sets and the full
 nine-bit physical signature, including native raw position reads.
+The [field-face toggle consumer](../../docs/tf1effects/FIELD_FACE_TOGGLE_CONSUMER.md)
+preserves four independent phases, notification waits, cover cleanup and raw
+visibility/serial writes, including mutable guest stack locals.
