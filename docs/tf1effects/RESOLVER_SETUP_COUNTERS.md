@@ -11,8 +11,8 @@ Baseline master is 78b90c914c9601839991c0b3309b3bbbb610ad5f.
 The first argument points to an effect context. The second is an opaque word
 used only in a signed-positive test on the class-23 side-decision path. Save
 both in native s1/s0, preserving a 16-byte guest frame with saved s0/s1/ra at
-+4/+8/+12. Compare the **full word** at module+10C084 with context-byte2 bit0
-XOR context-byte3 bit6. A mismatch performs no query or setup write and leaves
++4/+8/+12. Compare the **full word** at module+10C084 with context-byte2 bit 0
+XOR context-byte3 bit 6. A mismatch performs no query or setup write and leaves
 incoming r2 unchanged; the original argument/comparison residues still change.
 No synthetic success/failure Boolean is returned.
 
@@ -27,17 +27,17 @@ All key and classification numbers below are decimal:
 
 | Path | Original setup writes and subsequent gates |
 |---|---|
-| First classification 23 | Write key58=1 through +48574. |
-| Class23 and fresh context-byte3 bits4..5 zero | Add one to key33 through +48688; query category +FC108 with freshly loaded card. |
-| Above, full category result one, relevant side differs | Add one to key34. |
-| First classification not23, second classification22 | Write key57=1. |
-| Class22 and fresh group zero | Add one to key31. |
+| First classification 23 | Write key 58=1 through +48574. |
+| Class23 and fresh context-byte3 bits 4..5 zero | Add one to key 33 through +48688; query category +FC108 with freshly loaded card. |
+| Above, full category result one, relevant side differs | Add one to key 34. |
+| First classification not23, second classification22 | Write key 57=1. |
+| Class22 and fresh group zero | Add one to key 31. |
 | Above, fresh full turn word +111C60 equals fresh +10C084 XOR1 | Query category with freshly loaded card. |
-| Above and full category result five | Add one to key32. |
+| Above and full category result five | Add one to key 32. |
 
 Nonzero context groups stop after setting the seen flag. Other classification
 and category words, including negative values, follow their original early
-returns. Keys57/58 are packed bits3/4 at module+10C380. Keys31..34 are words
+returns. Keys57/58 are packed bits 3/4 at module+10C380. Keys31..34 are words
 at module+10C2AC+4*key. Existing native helper ownership is preserved: this
 caller does not directly replace those writes or add a new raw-key API.
 
@@ -51,7 +51,7 @@ decision is immediately true; skip the later card and code checks.
 Otherwise, card id4804 compares the full turn word at +111C60 with the current
 owner bit, producing a Boolean difference. Other card ids leave the decision
 false at this point. Then the current six-bit context code is inspected.
-Codes31,32,33 override that decision using context-byte21 bit1 XOR current
+Codes31,32,33 override that decision using context-byte21 bit 1 XOR current
 owner bit; other codes retain it. These are numeric codes, not newly assigned
 public gameplay events. Card4804 is a verified exception; no card-name meaning
 is inferred. A positive argument alone does not justify an unbounded previous
@@ -81,7 +81,7 @@ are named constants. The context views already assert the 24-byte layout,
 card/source widths and payload byte offsets. Neither purity nor regions are
 claimed for these arbitrary external queries and native writes.
 
-The original always reads context bytes2/3 before admission; the card halfword
+The original always reads context bytes 2/3 before admission; the card halfword
 is read only after admission. The previous-context byte is read only after
 category one with a signed-positive second argument. Tests allocate aligned
 current/previous contexts; no null-pointer handling, arbitrary pointer validity,
@@ -91,9 +91,9 @@ new size check or out-of-domain native key behavior is introduced.
 
 Private historical report:
 `roba.zip!docs/CODEX_HANDOFF/NATIVE_RESOLVER_SETUP_AND_SOURCE_CLEANUP.md`,
-lines7–46, SHA-256
+lines 7–46, SHA-256
 324fe70b9972387c2e87e0dfe82a24b6c9d93dca9cea20c8422694314d9e675a.
-The current local generated body starts at line94964 of `gen/libduel_eng.c`;
+The current local generated body starts at line 94964 of `gen/libduel_eng.c`;
 its extracted-body SHA-256 is
 163535f1a06c6ede5193822496a1604f91a867839828fbd49579f3c45b0ccb16.
 The actual PRX oracle is SHA-256
@@ -115,8 +115,8 @@ python3 tools/test/tf1effects/resolver_setup_counters/native_differential.py \
   --prx /private/path/libduel_eng.prx --library /tmp/resolver.so --native-keys
 ```
 
-Seed486FC, 4096 vectors at each of bases09E6B800 and09000000, produce 8192
-caller comparisons per mode. Both modes visit all122 root instruction offsets.
+Seed 486FC, 4096 vectors at each of bases09E6B800 and09000000, produce 8192
+caller comparisons per mode. Both modes visit all 122 root instruction offsets.
 Compare every GPR/HI/LO, each native entry's state and memory, full relevant
 setup globals, current/previous contexts and nested guest frames. Cases vary
 both owners, flip bits, all groups and six-bit codes, signed second-word

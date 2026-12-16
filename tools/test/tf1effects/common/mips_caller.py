@@ -54,6 +54,7 @@ class CallerOracle:
         native=None,
         relocation_pairs=None,
         literal_lui=None,
+        cpu_model=None,
     ):
         with open(prx, "rb") as source:
             self.data = source.read()
@@ -65,6 +66,7 @@ class CallerOracle:
         self.targets = set(relocated_targets)
         self.relocation_pairs = relocation_pairs or {}
         self.literal_lui = literal_lui or {}
+        self.cpu_model = cpu_model
         self.visited = {off: set() for off in [root[0], *self.native]}
         self.boundaries = self.externals | set(self.native)
         self.callback_error = None
@@ -173,6 +175,8 @@ class CallerOracle:
 
     def _new_cpu(self):
         cpu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN)
+        if self.cpu_model is not None:
+            cpu.ctl_set_cpu_model(self.cpu_model)
         cpu.mem_map(0x08800000, 0x20000)
         cpu.mem_map(self.base & ~4095, 0x120000)
         self._load(cpu, *self.root)

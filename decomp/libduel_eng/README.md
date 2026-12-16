@@ -220,3 +220,6 @@ retains queue compaction, mutable stage fallthrough and native dispatch ownershi
 The [physical-key locator](../../docs/tf1effects/PHYSICAL_KEY_LOCATOR.md)
 retains field/off-field/Hand/snapshot precedence, zero-ID distinctions and native
 coordinate/register results. Its no-write leaf is eligible for r2 verification.
+The [native summon-action constructor](../../docs/tf1effects/NATIVE_SUMMON_CONSTRUCTOR.md)
+preserves guest record widths/order, source aliases, physical-key lookup and
+submission ownership without inferring summon-method provenance.
