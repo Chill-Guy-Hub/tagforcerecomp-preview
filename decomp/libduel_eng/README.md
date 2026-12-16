@@ -245,3 +245,8 @@ records actual reach and verification limits separately from unit/native-graph t
 The [deferred-command receive/dispatch helper](../../docs/tf1effects/DEFERRED_COMMAND_DISPATCH.md)
 retains all32 command contracts, preparation-before-admission effects and
 count-derived completion copies, including native polling/error paths.
+
+Ten [command producers](../../docs/tf1effects/COMMAND_PRODUCERS.md) preserve the
+original queue protocol25/2A/30/36/37/38/52 packing, predicate order, signed
+bounds and local slot-bit mutation. Their whole native contracts are documented
+per entry; protocol numbers carry no speculative gameplay interpretation.

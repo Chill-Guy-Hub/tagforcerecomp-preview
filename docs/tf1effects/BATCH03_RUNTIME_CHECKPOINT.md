@@ -62,3 +62,30 @@ bounded native-graph tests provide separate evidence, not in-game coverage.
 The source-specific official static check finds 2837 tree swaps and seventeen
 new swaps. The final mirror rebuild passes; the official Windows session gate
 still stops at missing `C:\msys64`.
+
+## Twenty-seven-swap replay supplement
+
+Private vanilla session `sessao_20261217_000521` enables all 27 new swaps.
+The executable SHA-256 is
+`c7d6543c7a0499cb4afd65454091ca96d58a19c43194ca021e1e910944f82cca`.
+All 145 ordinary commands complete at the reference frames and all fourteen
+BMP captures are byte-identical to the seventeen-swap reference above. Normal
+quit is acknowledged at frame 7564; launcher and controller exit0, no command
+is pending, and the original three save hashes remain unchanged. No plugin
+is loaded; there is no reported mismatch or crash. The same private baseline
+compatibility overlays are used for the Linux/Wine mirror build.
+
+The six earlier callbacks are reached again, plus
+`QueuePlayerStateBit1Change`. This seventh reached swap is effectful and has
+no declared verifier regions: its execution is compatibility evidence, not an
+engine differential comparison pass. The other nine new producers are
+unreached, as are the eleven earlier unreached functions. The only eligible
+engine comparison remains `LocatePhysicalCardKey` (pure/r2, matching verify
+selector, no mismatch reported, success count unlogged).
+
+The source-specific official static check finds 2847 tree swaps and 27 new.
+The final mirror build passes. Official `check --session
+sessao_20261217_000521` still stops at missing `C:\msys64`; it is not reported
+as passing. Full caller/native-helper tests of the producers are documented
+[separately](COMMAND_PRODUCERS.md). This partial Story duel does not prove
+full-duel or arbitrary-provider equivalence.
