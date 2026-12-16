@@ -229,3 +229,6 @@ nine-bit physical signature, including native raw position reads.
 The [field-face toggle consumer](../../docs/tf1effects/FIELD_FACE_TOGGLE_CONSUMER.md)
 preserves four independent phases, notification waits, cover cleanup and raw
 visibility/serial writes, including mutable guest stack locals.
+The [command29 source reorder consumer](../../docs/tf1effects/SOURCE_REORDER_CONSUMER.md)
+preserves counted-source rotation, full-key Hand lookup, notification waits and
+the nine-bit reference/metadata ring without inferring an effect operation.
