@@ -107,3 +107,20 @@ At the six-function branch checkpoint, strict GCC/MinGW compilation, all
 official static scan and the private Linux mirror game build succeeded.
 The mirror retains the previously documented baseline-only overlays; this
 is not an unmodified Windows build or an official Windows-session PASS.
+
+The six-swap vanilla replay of `sessao_20261214_232837` completed through frame
+11257 and reached all three wrappers in this unit. Its final BMP matched the
+earlier 100-swap replay byte for byte, with no reported mismatch/crash. These
+are **execution hits**, not engine differential comparisons: all three lack
+purity/regions declarations, so the verifier skips their effectful behavior.
+The phased Banished and deferred-envelope functions were not reached.
+
+A second isolated vanilla run repeated 145 acknowledged controller/read
+commands through the Story duel against Hiro, with every command's frame
+matching the earlier 100-swap run. All 14 BMP captures matched byte for byte.
+All three wrappers were reached, no mismatch/crash was reported, normal quit
+was acknowledged at frame 7564 and original save hashes were unchanged. The
+session log is `sessao_20261216_093009`; ordinary TF_CTL commands were replayed
+because the older controller session's `.inputs` file was empty. There were
+no mods or controller memory writes. This is partial-duel compatibility and
+execution coverage; it is not a full-duel or per-callback differential proof.

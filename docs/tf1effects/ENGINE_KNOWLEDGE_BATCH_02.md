@@ -90,3 +90,8 @@ have no purity/regions declaration, so the engine did not compare their
 results with the originals. This adds execution coverage for two callbacks,
 not runtime equivalence. The earlier 232837 replay's zero-hit result remains
 unchanged.
+
+The controller's button activity was not captured in that session's `.inputs`
+file, which is empty. The private evidence therefore preserves the actual
+acknowledged TF_CTL commands and frame numbers; an empty input file must not
+be represented as a replay of the duel.
