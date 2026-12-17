@@ -151,3 +151,29 @@ reporting handler yet; Windows retains its existing exception reporting.
 This service is not available in WebAssembly, whose linear memory does not
 provide the same page reservation/protection contract. The native application
 link and gameplay execution are still outside the scope of these tests.
+
+
+## TinyCC host integration
+
+The runtime JIT now obtains its host library through the portable dynamic
+library loader and uses native filesystem operations for its object cache.
+The packaged Windows layout remains `tcc/libtcc.dll`; native Linux and
+macOS look for `tcc/libtcc.so` and `tcc/libtcc.dylib` respectively.
+`TF_JIT_TCC`, `TF_JIT_GEN`, `TF_JIT_INC` and `TF_JIT_NOCACHE` remain
+available. TinyCC must provide the API/ABI expected by the existing runtime,
+including its two-argument relocation function; arbitrary newer builds
+are not assumed compatible.
+
+Windows retains `gen/jitcache`. Other hosts use a separate OS/architecture
+cache directory (for example `gen/jitcache-linux-x86_64`). Cache replacement
+uses the native filesystem rename operation and failures fall back to memory
+compilation. The existing cache-key inputs are preserved. Windows still uses
+TinyCC's ANSI narrow path convention while host file I/O uses native paths;
+POSIX uses UTF-8 paths.
+
+The `platform-checks` preset tests cache preparation, replacement, cleanup,
+native Unicode file access and environment overrides, and on Linux compiles
+the JIT translation unit as a native object. It does not install TinyCC or
+execute generated game modules. Native application startup, preparation of
+generated code, full runtime linking, and compatible TinyCC packaging remain
+unverified. WebAssembly does not use this dynamic native-code JIT backend.
