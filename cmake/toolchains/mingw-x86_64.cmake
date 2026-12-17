@@ -1,0 +1,14 @@
+# Windows x86-64 cross target, using host-native build tools.
+# Override compiler paths and CMAKE_FIND_ROOT_PATH for custom SDK layouts.
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+if(NOT DEFINED CMAKE_CXX_COMPILER)
+    set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
+endif()
+if(NOT DEFINED CMAKE_RC_COMPILER)
+    set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
+endif()
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
