@@ -61,3 +61,29 @@ raw disassembly, private evidence archives, executables and saves stay private.
 Private ledger entries retain exact source locators, hashes, commands and logs.
 The whole2488-ID knowledge inventory remains the denominator; these ten do not
 complete the module or the overall integration.
+
+## Post-submission test-reporting hardening (17 December 2026)
+
+The historical execution counts above describe the original validation runs,
+not a new run at the current PR head. Subsequent commits changed the test
+runner's reporting and execution safeguards, not the C++ implementation:
+
+- `a59c4bd` rejects optimized Python execution, which would disable assertions
+  used as test gates.
+- `ef77e71` reports a successful root only after its required coverage check.
+- `af89460` rejects a non-positive case count and distinguishes completed
+  comparisons from completed coverage. The final suite-success marker is
+  emitted only after all root gates return successfully.
+
+The changes were checked with Python syntax checks and isolated simulations
+of success, missing coverage and invalid case counts. Those simulations
+exercise reporting and argument validation only. The native differential
+suites, sanitizer builds, full application build and vanilla replay have not
+been rerun for these reporting-only commits. Their historical results must
+not be presented as fresh PR-head execution results.
+
+For subsequent evidence records, keep the tested revision, test scope,
+case count, observed coverage and execution environment together. Report
+untested or unreachable paths separately; never equate a successful
+comparison count, a successful compatibility replay or the absence of a
+runtime error with complete behavioral coverage.
