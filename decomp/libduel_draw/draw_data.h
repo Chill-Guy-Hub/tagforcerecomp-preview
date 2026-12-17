@@ -49,12 +49,10 @@ constexpr uint32_t kLifePointPanelTexture = 0x09E6AFE8;
 constexpr uint32_t kLifePointDigitUv = 0x09A80AAC;
 constexpr uint32_t kLifePointGlyphUvCompact = 0x09A80AFC;
 constexpr uint32_t kLifePointGlyphUvWide = 0x09A80B4C;
-constexpr uint32_t kSavedProjectionParameters = 0x09E6A48C;
 constexpr uint32_t kSavedDuelMatrices = 0x09E6A4A0;
 
 struct HelpIndexData { uint32_t headingTextTable; };
 struct HelpSceneState { uint8_t unknown00[0x1C]; uint32_t inputMode; };
-struct ProjectionParameters { float fieldOfView, aspect, nearPlane, farPlane; };
 struct LifePointDigit { int32_t nextValue; uint8_t unknown04[12]; };
 struct LifePointCounterState {
     uint8_t unknown00[24];
@@ -65,8 +63,8 @@ struct LifePointCounterState {
     int32_t wide;
 };
 struct LifePointShowState { uint8_t unknown00[16]; int32_t screenX, screenY; };
-struct Matrix4x4 { float row0[4], row1[4], row2[4], row3[4]; };
-static_assert(sizeof(Matrix4x4) == 64, "GE matrix snapshot stride");
+struct Matrix4x4Rows { float row0[4], row1[4], row2[4], row3[4]; };
+static_assert(sizeof(Matrix4x4Rows) == 64, "GE matrix snapshot stride");
 struct DuelMatrixSnapshot {
     Matrix4x4 projection;
     Matrix4x4 view;
@@ -120,6 +118,44 @@ constexpr uint32_t kSceneRecordsFieldOffset = 0x13CF0;
 constexpr uint32_t kSpecialSlotPlayerIndex = 0x09E63F54;
 constexpr uint32_t kSpecialSlotFirst = 0xB, kSpecialSlotLast = 0xD;
 
+/* Scene-mode words written by SetSceneMode and CloseSceneMode5 (meaning of the values not mapped yet). */
+constexpr uint32_t kSceneModeIndex = 0x09E6718C;
+constexpr uint32_t kSceneModeStep = 0x09E671C8;
+constexpr uint32_t kSceneModeStepClosing = 2;   /* (guess) the value CloseSceneMode5 stores */
+
+/* BOOT's request flag bytes, set through ehsys::nid::SetRequestFlag (decomp/boot/small.h kRequestFlags). */
+constexpr uint32_t kRequestFlags = 0x08A653B8;
+constexpr uint32_t kEffectRequestFlagA = 42, kEffectRequestFlagB = 45;   /* (guess) the two flags MarkEffectRequests sets */
+
+/* A word the pile drawing tests for "not zero" before looking at the graphics state; its meaning is not mapped yet. */
+constexpr uint32_t kBoardWord09E4D650 = 0x09E4D650;
+constexpr uint32_t kGraphicsStatePileDimBit = 1u << 4;   /* (guess) bit of the ehsys graphics state word that selects the dimmed piles */
+constexpr uint32_t kPileColourDimmed = 0xFF404040, kPileColourNormal = 0xFFFFFFFF;
+
+/* The board's list and full-screen viewport (PSP screen centre 2048,2048 in GE coordinates, 480x272 pixels). */
+constexpr uint32_t kBoardList = 6;
+constexpr uint32_t kViewportCentre = 2048, kScreenWidth = 480, kScreenHeight = 272;
+
+/* A rectangle of a sprite sheet: where it starts and how big it is, in texels. */
+struct SpriteRect { uint16_t u, v, width, height; };
+static_assert(sizeof(SpriteRect) == 8, "SpriteRect layout");
+
+/* The field cursor, packed in one halfword: bit 0 the screen side, bits 1..5 the zone, bits 6..15 the index in the zone. */
+constexpr uint32_t kFieldCursor = 0x09E64380;
+constexpr uint32_t kCursorSideMask = 0x1, kCursorZoneShift = 1, kCursorZoneMask = 0x1F, kCursorIndexShift = 6, kCursorIndexMask = 0x3FF;
+enum CursorZone : uint32_t {
+    kCursorZone12 = 12, kCursorZone13 = 13,   /* (guess) single-card zones: the index is always 0 */
+    kCursorZoneWord14 = 14,                   /* the index is the last of GetSideWord14's count */
+    kCursorZoneWord1C = 15,                   /* the index is the last of GetSideWord1C's count */
+};
+
+/* The alpha test the cursor hook sets: pass texels whose alpha is greater than 0. */
+constexpr uint32_t kAlphaGreater = 6, kAlphaReference = 0, kAlphaMask = 0xFF;
+
+/* The fade CloseSceneMode5 starts. */
+constexpr uint32_t kDrawFlagsSceneMode5 = 0x7;   /* (guess) the three drawing-option bits it sets */
+constexpr uint32_t kFadeModeOut = 1, kFadeColourBlack = 0xFF000000, kFadeFrames = 16;
+
 /* Duel state that libduel_eng exposes through a getter. */
 constexpr uint32_t kNeutralTurnPlayer = 2;   /* the engine's turn-player value when nobody is the turn player (guess) */
 
@@ -171,6 +207,16 @@ constexpr uint32_t GetSlotCounter1513 = offsetOf(0x09A767C0);
 constexpr uint32_t GetSlotCounter1439 = offsetOf(0x09A767D8);
 constexpr uint32_t GetZoneCount = offsetOf(0x09A76868);
 constexpr uint32_t GetListCardLevel = offsetOf(0x09A76898);
+constexpr uint32_t SetSceneMode = offsetOf(0x09A2DEAC);
+constexpr uint32_t MarkEffectRequests = offsetOf(0x09A2FF1C);
+constexpr uint32_t ResetBoardViewport = offsetOf(0x09A1F668);
+constexpr uint32_t SetPileColour = offsetOf(0x09A20B94);
+constexpr uint32_t DrawSpriteAt = offsetOf(0x09A22698);
+constexpr uint32_t GetFieldCursor = offsetOf(0x09A2652C);
+constexpr uint32_t CursorAlphaTestHook = offsetOf(0x09A27214);
+constexpr uint32_t IsModelAnimationDone = offsetOf(0x09A38D30);
+constexpr uint32_t RewindModel = offsetOf(0x09A38D80);
+constexpr uint32_t CloseSceneMode5 = offsetOf(0x09A2E9F8);
 }
 
 }  // namespace duel_draw

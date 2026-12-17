@@ -150,7 +150,6 @@ constexpr uint32_t MeasureTextWidth = 0x66F8E113;   /* text width in 1/64 pixels
 constexpr uint32_t MatrixMode = 0x4F22C9AA;   /* (guess) 0 projection, 1 view, 2 world */
 constexpr uint32_t PushMatrixStack = 0xF2BD0694;   /* (guess) duplicates the selected GE matrix on its stack */
 constexpr uint32_t PopMatrixStack = 0xF8CDBCAB;   /* (guess) pops the selected GE matrix stack */
-constexpr uint32_t PushMatrixStack = 0xF2BD0694;   /* (guess) pushes the selected GE matrix stack */
 constexpr uint32_t SetCurrentMatrix34 = 0xEF9740B0;   /* (guess) loads a 3x4 float matrix into the selected GE stack */
 constexpr uint32_t GetCurrentMatrix34 = 0x5739D1F8;   /* (guess) writes the selected GE matrix to a 3x4 float buffer */
 constexpr uint32_t GetPerspectiveParameters = 0x1507D27D;   /* (guess) writes the selected projection parameters to four float pointers */
@@ -290,7 +289,7 @@ constexpr uint32_t ConfigureModelResource = 0xD0E95BD8;   /* (guess) (model, met
 constexpr uint32_t AttachModelResource = 0xCB9CCF0B;   /* (guess) (model, companion) attaches another model resource */
 constexpr uint32_t SetResourceFrame = 0xCE8B1945;   /* (guess) (resource, frame) changes a sprite resource's frame */
 constexpr uint32_t GetAnimationLength = 0x28633E5D;   /* (guess) (resource) returns the animation length used by libconv_machine */
-constexpr uint32_t GetModelProperty = 0x1C99A7A5;   /* (guess) (model) returns a signed value used by the conversion-machine model state */
+constexpr uint32_t GetModelProperty = 0x1C99A7A5;   /* (guess) (model) the last frame of the model's animation: its frame count, minus 1 when bit 1 of the model's flags (+60) is set; -1 without a model, -2 without an animation */
 constexpr uint32_t CardIsInGame = 0xD53E9DC3;   /* (card id) non-zero when the card exists in this release */
 constexpr uint32_t CardPictureVariant = 0xFC6BA16C;   /* (guess) (card id) a value of the card's save record that picks the picture variant */
 constexpr uint32_t SetCardUnlocked = 0xACE47DFD;   /* (guess) (card id) sets bit 0 of the card's save record (what the Password Machine does for a found card) */
@@ -306,7 +305,7 @@ constexpr uint32_t RotateCurrentMatrixA = 0xA3B7A6E9;   /* (guess) (angle in f12
 constexpr uint32_t RotateCurrentMatrixB = 0xB08EC132;   /* (guess) (angle in f12) rotates the current matrix; axis unknown */
 constexpr uint32_t RotateCurrentMatrixC = 0x8634FBA0;   /* (guess) (angle in f12) rotates the current matrix; axis unknown */
 constexpr uint32_t ApplyTextureState = 0x02C26DF1;   /* (guess) (list) applies texture state to a display list */
-constexpr uint32_t UpdateModel = 0x9F25AE2F;   /* (guess) (model, update parameters) */
+constexpr uint32_t UpdateModel = 0x9F25AE2F;   /* (guess) (model, update parameters) advances the animation by the float at +0 of the parameters (1.0 when they are null) */
 constexpr uint32_t SetModelAnimation = 0xBB22B13B;   /* (guess) (model, parameter block) */
 constexpr uint32_t SetModelCallback = 0x9490E557;   /* (guess) (model, slot, function) returns the previous function */
 constexpr uint32_t SetLight = 0x1C2A8EDD;   /* (guess) (list, light index, parameters) */
@@ -334,6 +333,9 @@ constexpr uint32_t SetDepthBias = 0x890D2BD0;   /* (guess) (list, bias in f12) *
 constexpr uint32_t SetPerspectiveProjection = 0x8CA1052F;   /* (guess) (field of view, aspect, near, far in f12..f15) */
 constexpr uint32_t PowerFloat = 0x424598D9;   /* (guess) powf: base in f12, exponent in f13, result in f0 */
 constexpr uint32_t CeilingFloat = 0x0A0CC3A4;   /* (guess) ceilf: value in f12, result in f0 */
+constexpr uint32_t SetRequestFlag = 0x4BF558F1;   /* (index) sets byte `index` of BOOT's 96 request flag bytes to 1 (BOOT swap RequestFlagSet) */
+constexpr uint32_t GetModelFrame = 0x0B962FD4;   /* (model) the model's current animation frame as a float in f0; -1.0 without a model */
+constexpr uint32_t SelectModelAnimation = 0x54F69CFE;   /* (guess) (model, animation index, flags) picks one of the model's animations; -1 when the index is out of range */
 }  // namespace nid
 
 
