@@ -39,6 +39,19 @@ jobs:
         if: runner.os != 'Windows'
         run: ./build.sh checks
 
+      - name: Install SDL2 runtime (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if ! ldconfig -p | grep 'libSDL2-2.0.so.0' > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y libsdl2-2.0-0
+          fi
+      - name: Install SDL2 runtime (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew list sdl2 >/dev/null 2>&1 || brew install sdl2
+          echo "TF_SDL2_LIBRARY=$(brew --prefix sdl2)/lib/libSDL2.dylib" >> "$GITHUB_ENV"
+
       - name: Compile and test native platform services
         if: runner.os != 'Windows'
         run: |

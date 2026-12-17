@@ -62,6 +62,19 @@ if(TF_BUILD_PLATFORM_TESTS)
     if(BUILD_TESTING)
         add_test(NAME jit_host_services COMMAND tf_jit_platform_test)
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        find_package(Threads REQUIRED)
+        add_executable(tf_audio_test
+            tools/build/test_platform_audio.cpp
+            runtime/audio/platform_audio.cpp runtime/audio/audio_out.cpp
+            runtime/core/platform_library.cpp runtime/core/util.cpp)
+        target_include_directories(tf_audio_test PRIVATE runtime/core runtime/audio)
+        target_link_libraries(tf_audio_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+        if(BUILD_TESTING)
+            add_test(NAME native_audio_output COMMAND tf_audio_test)
+            set_tests_properties(native_audio_output PROPERTIES TIMEOUT 20)
+        endif()
+    endif()
     add_executable(tf_memory_test
         tools/build/test_platform_memory.cpp runtime/core/platform_memory.cpp)
     target_compile_features(tf_memory_test PRIVATE cxx_std_17)

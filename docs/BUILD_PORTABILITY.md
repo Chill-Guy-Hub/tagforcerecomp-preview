@@ -177,3 +177,29 @@ the JIT translation unit as a native object. It does not install TinyCC or
 execute generated game modules. Native application startup, preparation of
 generated code, full runtime linking, and compatible TinyCC packaging remain
 unverified. WebAssembly does not use this dynamic native-code JIT backend.
+
+
+## Native audio output
+
+Windows continues to use its existing WASAPI/waveOut backends. On Linux and
+macOS a new optional SDL2 output device pulls interleaved stereo float audio
+from the existing mixer at 48 kHz. The common mixer and rate-control algorithms
+are unchanged. Host timing uses the C++17 steady clock and cross-thread
+loading/fast-forward flags use atomic variables. The Linux/macOS diagnostic
+WAV writer uses native UTF-8 paths.
+
+SDL2 is loaded at runtime, without requiring SDL development headers:
+`libSDL2-2.0.so.0` (Linux) or `libSDL2-2.0.0.dylib` (macOS).
+Set `TF_SDL2_LIBRARY` to an explicit shared-library path if necessary.
+No SDL library is required by the Windows application. If a native device
+cannot be opened, audio is disabled rather than aborting the application.
+`NO_AUDIO` and `NO_PACE` continue to disable sound output.
+
+Native platform checks on Linux and macOS now require an SDL2 runtime.
+Their dummy-device test checks real audio callbacks, close/reopen, no callback
+after shutdown, and a WAV containing non-silent samples from the existing
+common mixer fed by generated PCM. See the SDL2 public audio API documentation
+(https://wiki.libsdl.org/SDL2/SDL_OpenAudioDevice). This validates callback and
+mixer integration without a physical audio device. Actual sound output,
+device hot-plug/recovery, macOS hardware behavior and browser audio are not
+yet verified. Native runtime linking remains separate work.

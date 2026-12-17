@@ -14,10 +14,16 @@
  * Fast-forward (Cheats menu, audio_out_speed(n), n = 2..8): the game runs n times faster, so it delivers n times more audio per real second. The device
  * thread then reads the ring with WSOLA time-stretching (overlap-add of 40 ms grains, each placed where it best continues the previous one) so the music
  * plays n times faster with the SAME pitch: not muted and not chipmunk-high. Switching in and out goes through a short fade. */
+#ifdef _WIN32
 #include <windows.h>
 #include <mmsystem.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#else
+#include "platform_audio.h"
+#endif
+#include <chrono>
+#include <atomic>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -38,16 +44,16 @@ static std::mutex g_mx;
 static double g_rpos;                            /* read position on the game timeline (fractional) */
 static uint64_t g_rd;                            /* floor(g_rpos): samples consumed */
 static uint64_t g_cleared;                       /* ring entries below this were zeroed after reading (kept 4 behind g_rd for the interpolation) */
-static bool g_on;
-static double now_ms(void) { LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f); return q.QuadPart * 1000.0 / f.QuadPart; }
+static std::atomic<bool> g_on{false};
+static double now_ms(void) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 /* Loading fast-forward: audio produced out of time is dropped; the volume follows a continuous ramp (down ~70 ms, which fits in the reserve
  * already in the ring, up ~0.6 s with a smoothstep curve when the new track starts). g_pos: 0 = mute, 1 = full volume. */
-static volatile bool g_skip;
-static volatile int g_ff_n = 1;                  /* fast-forward speed requested by the game (1 = normal) */
+static std::atomic<bool> g_skip{false};
+static std::atomic<int> g_ff_n{1};                  /* fast-forward speed requested by the game (1 = normal) */
 void audio_out_speed(int n) { g_ff_n = std::max(1, std::min(8, n)); }
 static double g_pos = 1.0, g_skip_end_ms;
-void audio_out_skip(bool on) { if (g_skip && !on) g_skip_end_ms = now_ms(); g_skip = on; }
+void audio_out_skip(bool on) { std::lock_guard<std::mutex> lk(g_mx); if (g_skip && !on) g_skip_end_ms = now_ms(); g_skip = on; }
 
 static uint32_t g_realign;   /* channels that fell behind the read position (gap = click) since the last read */
 uint32_t audio_out_realigns(void) { std::lock_guard<std::mutex> lk(g_mx); uint32_t n = g_realign; g_realign = 0; return n; }
@@ -199,6 +205,7 @@ static void render(float *out, uint32_t n, uint32_t dev_rate) {
     while (g_cleared + 4 < g_rd) { const uint32_t k = (uint32_t)(g_cleared & (RING - 1)) * 2; g_ring[k] = g_ring[k + 1] = 0; g_cleared++; }
 }
 
+#ifdef _WIN32
 /* ---------------- WASAPI backend ---------------- */
 static HANDLE g_ready;   /* set when a backend is running (or failed) */
 static volatile bool g_quit; static HANDLE g_done;   /* audio_out_shutdown: the WASAPI thread stops the stream, releases it and signals g_done */
@@ -329,13 +336,46 @@ void audio_out_init(void) {
     if (!waveout_start()) { g_on = false; fprintf(stderr, "[audio] no audio output device\n"); }
 }
 
+#else
+/* ---------------- SDL2 native output backend ---------------- */
+static tf::platform::AudioDevice g_audio_device;
+static double g_sdl_last;
+static void sdl_render(void*, float* output, uint32_t frames, uint32_t rate) {
+    const double t = now_ms();
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        g_dev_wakes++;
+        if (g_sdl_last) g_dev_gap_max = std::max(g_dev_gap_max, t - g_sdl_last);
+        g_sdl_last = t;
+    }
+    render(output, frames, rate);
+}
+
+void audio_out_init(void) {
+    if (g_on || getenv("NO_AUDIO") || getenv("NO_PACE")) return;
+    g_sdl_last = 0;
+    g_on = g_audio_device.start(48000, 512, sdl_render, nullptr);
+    if (!g_on) fprintf(stderr, "[audio] no audio output device\n");
+}
+
+void audio_out_shutdown(void) {
+    g_audio_device.stop();
+    g_on = false;
+}
+#endif
+
 /* Writes the last seconds sent to the device as a WAV (stereo 16-bit, device rate); returns the length in s (0 = nothing). */
 double audio_out_dump(const wchar_t *path) {
     std::lock_guard<std::mutex> lk(g_mx);
     if (!g_on || g_hist.empty()) return 0.0;
     const uint32_t hn = (uint32_t)(g_hist.size() / 2), n = (uint32_t)std::min<uint64_t>(g_hist_n, hn);
     if (!n) return 0.0;
-    FILE *f = _wfopen(path, L"wb"); if (!f) return 0.0;
+#ifdef _WIN32
+    FILE *f = _wfopen(path, L"wb");
+#else
+    FILE *f = fopen(to_utf8(path).c_str(), "wb");
+#endif
+    if (!f) return 0.0;
     const uint32_t bytes = n * 4, riff = 36 + bytes, fmt = 16, rate = g_hist_rate, brate = rate * 4; const uint16_t pcm = 1, ch = 2, al = 4, bits = 16;
     fwrite("RIFF", 1, 4, f); fwrite(&riff, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&fmt, 4, 1, f); fwrite(&pcm, 2, 1, f); fwrite(&ch, 2, 1, f);
     fwrite(&rate, 4, 1, f); fwrite(&brate, 4, 1, f); fwrite(&al, 2, 1, f); fwrite(&bits, 2, 1, f); fwrite("data", 1, 4, f); fwrite(&bytes, 4, 1, f);
