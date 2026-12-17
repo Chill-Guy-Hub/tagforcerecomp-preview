@@ -103,5 +103,7 @@ for root, size, externals in (
 
         o.compare(base, cases, state, regions, controlled)
         cases += 1
-    print(hex(root), cases, "whole-root comparisons PASS", flush=True)
     o.require_coverage()
+    print(hex(root), cases, "whole-root comparisons and coverage PASS", flush=True)
+
+print("SUITE PASS: all roots passed comparisons and required coverage", flush=True)
