@@ -13,7 +13,9 @@
  * that can be copied and put back. */
 #include "savestate.h"
 #include "hle.h"
-#include <windows.h>
+#include <atomic>
+#include <chrono>
+#include <cstring>
 #include <stdio.h>
 #include <memory>
 #include <vector>
@@ -35,11 +37,11 @@ struct Slot {
     std::shared_ptr<void> kernel, host, modules, ge, audio, io, util;
 };
 static Slot g_slot[SAVESTATE_SLOTS];
-static volatile LONG g_req;   /* 0 = nothing; else 1 + slot * 2 + (load ? 1 : 0) */
+static std::atomic<int> g_req{0};   /* 0 = nothing; else 1 + slot * 2 + (load ? 1 : 0) */
 static char g_result[160] = "";
 static const struct { uint32_t addr, size; } REGION[] = {{0x00010000u, 0x4000u}, {0x04000000u, 0x200000u}, {0x08000000u, 0x2000000u}};   /* scratchpad, VRAM, RAM */
 
-void savestate_request(int slot, bool load) { if (slot >= 0 && slot < SAVESTATE_SLOTS) InterlockedExchange(&g_req, 1 + slot * 2 + (load ? 1 : 0)); }
+void savestate_request(int slot, bool load) { if (slot >= 0 && slot < SAVESTATE_SLOTS) g_req.store(1 + slot * 2 + (load ? 1 : 0)); }
 bool savestate_has(int slot) { return slot >= 0 && slot < SAVESTATE_SLOTS && g_slot[slot].used; }
 const char *savestate_last_result(void) { return g_result; }
 
@@ -53,7 +55,10 @@ static void fail(const char *why, int slot) {
     fprintf(stderr, "[savestate] %s\n", g_result);
     char t[160]; snprintf(t, sizeof t, "State: %s", why); display_notify(t);
 }
-static double now_ms(void) { LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f); return (double)q.QuadPart * 1000.0 / (double)f.QuadPart; }
+static double now_ms() {
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
 
 static void do_save(int n) {
     if (mpeg_active()) { fail("not while a movie plays", n); return; }
@@ -81,8 +86,7 @@ static void do_load(int n) {
     done("State loaded from slot", "loaded %d", n, now_ms() - t0);
 }
 void savestate_service(void) {   /* kernel.cpp, between two thread slices */
-    const LONG r = g_req; if (!r) return;
-    InterlockedExchange(&g_req, 0);
+    const int r = g_req.exchange(0); if (!r) return;
     const int slot = (r - 1) >> 1;
     if ((r - 1) & 1) do_load(slot); else do_save(slot);
 }

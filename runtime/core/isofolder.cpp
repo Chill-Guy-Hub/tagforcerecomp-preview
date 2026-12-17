@@ -8,7 +8,15 @@
 #include "hle.h"
 #include <stdio.h>
 #include <string.h>
+#include "platform_file.h"
+#include <cstring>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#endif
 #include <map>
 #include <vector>
 #include <string>
@@ -27,7 +35,14 @@ std::vector<Run> g_runs; std::vector<uint8_t> g_meta;
 std::wstring g_dir; uint64_t g_sectors;
 bool g_on;
 std::mutex g_mu;
-struct Open { size_t ext; HANDLE h; uint64_t used; };
+#ifdef _WIN32
+using DiscHandle = HANDLE;
+static void close_disc(DiscHandle h) { CloseHandle(h); }
+#else
+using DiscHandle = FILE*;
+static void close_disc(DiscHandle h) { fclose(h); }
+#endif
+struct Open { size_t ext; DiscHandle h; uint64_t used; };
 Open g_open[8]; uint64_t g_tick;
 
 std::string lower(std::string s) { for (auto &c : s) c = (char)tolower((unsigned char)c); return s; }
@@ -41,17 +56,23 @@ std::string norm(const std::string &p) {          /* "PSP_GAME\\USRDIR/x" -> "ps
     }
     return lower(o);
 }
-HANDLE open_ext(size_t ei) {
+DiscHandle open_ext(size_t ei) {
     for (auto &o : g_open) if (o.h && o.ext == ei) { o.used = ++g_tick; return o.h; }
     Open *v = &g_open[0]; for (auto &o : g_open) { if (!o.h) { v = &o; break; } if (o.used < v->used) v = &o; }
-    if (v->h) { CloseHandle(v->h); v->h = nullptr; }
+    if (v->h) { close_disc(v->h); v->h = nullptr; }
+#ifdef _WIN32
     HANDLE h = CreateFileW((g_dir + g_ext[ei].path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_RANDOM_ACCESS, nullptr);
     if (h == INVALID_HANDLE_VALUE) return nullptr;
+#else
+    auto h = tf::platform::open_read(g_dir + g_ext[ei].path);
+    if (!h) return nullptr;
+#endif
     v->ext = ei; v->h = h; v->used = ++g_tick; return h;
 }
 /* RAM cache of the game files (same idea as the ISO cache in iso.cpp): the duel start reads ~8 files in one frame and, with the disk cache cold,
  * each read took 5-7 ms (35-40 ms frames at every duel start, session 20261023_224203). A background thread (low I/O priority) reads every file
  * once; fold_read serves the files that are done from memory. TF_NO_ISO_CACHE=1 turns it off. */
+#ifdef _WIN32
 uint8_t *g_fc; std::vector<uint64_t> g_fc_off; std::vector<uint8_t> g_fc_ok; volatile LONG g_fc_stop; HANDLE g_fc_thr;
 struct FcJob { std::vector<std::wstring> paths; std::vector<uint64_t> sizes, offs; };
 DWORD WINAPI fc_thread(void *p) {
@@ -88,20 +109,23 @@ void fc_start(void) {
     g_fc_thr = CreateThread(nullptr, 0, fc_thread, j, 0, nullptr);
     fprintf(stderr, "[iso] arquivos do jogo (%llu MB) sendo lidos para a memoria em segundo plano%c", (unsigned long long)(total >> 20), 10);
 }
+#endif
 }
 
 bool iso_folder_mode(void);
 void fold_close(void) {
+#ifdef _WIN32
     fc_stop();
+#endif
     std::lock_guard<std::mutex> lk(g_mu);
-    for (auto &o : g_open) { if (o.h) CloseHandle(o.h); o = Open{0, nullptr, 0}; }
-    g_ext.clear(); g_ent.clear(); g_dirs.clear(); g_runs.clear(); g_meta.clear(); g_on = false;
+    for (auto &o : g_open) { if (o.h) close_disc(o.h); o = Open{0, nullptr, 0}; }
+    g_ext.clear(); g_ent.clear(); g_dirs.clear(); g_runs.clear(); g_meta.clear(); g_on = false; g_sectors = 0;
 }
 bool fold_active(void) { return g_on; }
 bool fold_open(const wchar_t *dir) {
     fold_close();
     g_dir = dir; if (!g_dir.empty() && g_dir.back() != L'\\' && g_dir.back() != L'/') g_dir += L'\\';
-    FILE *f = _wfopen((g_dir + L"_disco.tsv").c_str(), L"rb"); if (!f) return false;
+    FILE *f = tf::platform::open_read(g_dir + L"_disco.tsv"); if (!f) return false;
     std::string txt; { char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) txt.append(b, n); } fclose(f);
     if (txt.compare(0, 17, "#tagforce-disco 1") != 0) return false;
     size_t pos = 0;
@@ -131,7 +155,7 @@ bool fold_open(const wchar_t *dir) {
         std::swap(kv.second[0], kv.second[1]);
     }
     /* setores fora dos arquivos */
-    f = _wfopen((g_dir + L"_setores.bin").c_str(), L"rb");
+    f = tf::platform::open_read(g_dir + L"_setores.bin");
     if (f) {
         uint32_t hdr[2];
         if (fread(hdr, 4, 2, f) == 2 && hdr[0] == 0x45534654u /* "TFSE" */) {
@@ -142,7 +166,9 @@ bool fold_open(const wchar_t *dir) {
         fclose(f);
     }
     g_on = !g_ent.empty() && g_ent.count("");
+#ifdef _WIN32
     if (g_on) fc_start();
+#endif
     return g_on;
 }
 int fold_read(uint32_t lba, uint32_t off, void *dst, uint32_t n) {
@@ -162,11 +188,17 @@ int fold_read(uint32_t lba, uint32_t off, void *dst, uint32_t n) {
             if (fo < x.size) {
                 uint32_t rd = (uint32_t)std::min<uint64_t>(chunk, x.size - fo);
                 const size_t ei = (size_t)(&x - g_ext.data());
+#ifdef _WIN32
                 if (g_fc && ei < g_fc_ok.size() && __atomic_load_n(&g_fc_ok[ei], __ATOMIC_ACQUIRE)) { memcpy(d + done, g_fc + g_fc_off[ei] + fo, rd); done += chunk; continue; }
-                HANDLE h = open_ext(ei);
+#endif
+                auto h = open_ext(ei);
                 if (!h) return -1;
+#ifdef _WIN32
                 LARGE_INTEGER li; li.QuadPart = (LONGLONG)fo; DWORD got = 0;
                 if (!SetFilePointerEx(h, li, nullptr, FILE_BEGIN) || !ReadFile(h, d + done, rd, &got, nullptr)) return -1;
+#else
+                if (tf::platform::seek_file(h, fo, SEEK_SET) || fread(d + done, 1, rd, h) != rd) return -1;
+#endif
             }
         } else {   /* fora dos arquivos: setores gravados em _setores.bin ou zeros */
             uint64_t next = it != g_ext.end() ? it->lba : (g_sectors ? g_sectors : s + 1);   /* ate o proximo arquivo */

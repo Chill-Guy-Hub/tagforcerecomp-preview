@@ -3,9 +3,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#ifdef _WIN32
 #include <windows.h>
 #include <stdlib.h>
 #include <io.h>
+#else
+#include <filesystem>
+#include <unistd.h>
+#include <fcntl.h>
+#endif
 #include <memory>
 #include <array>
 
@@ -17,9 +23,14 @@ static std::string save_dir(uint32_t p) {
     return d;
 }
 static void mkdirs(const std::string &path) {
+#ifdef _WIN32
     std::string cur;
     for (size_t i = 0; i < path.size(); i++) { cur += path[i]; if (path[i] == '/') CreateDirectoryA(cur.c_str(), nullptr); }
     CreateDirectoryA(cur.c_str(), nullptr);
+#else
+    std::error_code ec;
+    std::filesystem::create_directories(path, ec);
+#endif
 }
 static void savedata_run(uint32_t p) {
     uint32_t mode = rd32(p + 0x30); int32_t result = 0;
@@ -36,11 +47,29 @@ static void savedata_run(uint32_t p) {
         if (!f) { result = (int32_t)0x80110307; break; }
         size_t want = datasz ? datasz : bufsz;
         bool ok = fwrite(mem_ptr(buf), 1, want, f) == want;
+#ifdef _WIN32
         ok = fflush(f) == 0 && _commit(_fileno(f)) == 0 && ok;   /* dados no disco ANTES da troca de nome: numa queda de energia o nome novo nao aponta para um arquivo vazio */
         ok = (fclose(f) == 0) && ok;
         if (!ok || !MoveFileExA(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { DeleteFileA(tmp.c_str()); result = (int32_t)0x80110307; }
+#else
+        ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+        ok = fclose(f) == 0 && ok;
+        if (!ok || rename(tmp.c_str(), file.c_str()) != 0) {
+            unlink(tmp.c_str());
+            result = (int32_t)0x80110307;
+        } else {
+            const int fd = open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+            if (fd >= 0) { fsync(fd); close(fd); }
+        }
+#endif
         break; }
-    case 7: case 9: case 10: RemoveDirectoryA(dir.c_str()); break;
+    case 7: case 9: case 10:
+#ifdef _WIN32
+        RemoveDirectoryA(dir.c_str());
+#else
+        rmdir(dir.c_str());
+#endif
+        break;
     default: break;   /* SIZES, LIST, FILES...: sem dados por enquanto */
     }
     wr32(p + 0x1c, (uint32_t)result);

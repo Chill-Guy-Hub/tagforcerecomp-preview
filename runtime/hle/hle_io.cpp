@@ -6,8 +6,18 @@
 #include <map>
 #include <vector>
 #include <algorithm>
+#ifdef _WIN32
 #include <direct.h>
+#endif
+#include "platform_file.h"
+#include <cstring>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#endif
 
 struct File {
     enum Kind { ISO, HOST, DIR, RAW, MOD } kind = ISO;   /* MOD: arquivo do disco trocado por um mod (mods.cpp) */
@@ -103,7 +113,7 @@ static int64_t do_read(uint32_t fd, uint32_t buf, uint32_t n) {
     if (f.kind == File::MOD) {
         if (f.pos >= f.size) return 0;
         uint32_t left = (uint32_t)(f.size - f.pos); if (n > left) n = left;
-        _fseeki64(f.fp, (int64_t)(f.base + (uint64_t)f.pos), SEEK_SET);
+        tf::platform::seek_file(f.fp, (int64_t)(f.base + (uint64_t)f.pos), SEEK_SET);
         size_t r = fread(mem_ptr(buf), 1, n, f.fp); f.pos += (int64_t)r; return (int64_t)r;
     }
     if (f.kind == File::HOST) { size_t r = fread(mem_ptr(buf), 1, n, f.fp); return (int64_t)r; }
@@ -117,7 +127,7 @@ static int64_t do_lseek(uint32_t fd, int64_t off, uint32_t whence) {
         int64_t np = whence == 0 ? off : whence == 1 ? f.pos + off : (int64_t)f.size + off;
         if (np < 0) return -1; f.pos = np; return np;
     }
-    if (f.kind == File::HOST) { _fseeki64(f.fp, off, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END); return _ftelli64(f.fp); }
+    if (f.kind == File::HOST) { tf::platform::seek_file(f.fp, off, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END); return tf::platform::tell_file(f.fp); }
     return ERR_BADF;
 }
 static int64_t do_close(uint32_t fd) {
@@ -134,8 +144,15 @@ static int64_t do_getstat(const std::string &path, uint32_t p) {
         fill_stat(p, isdir, size); return 0;
     }
     if (dev == "ms0" || dev == "fatms") {
+#ifdef _WIN32
         WIN32_FILE_ATTRIBUTE_DATA d; if (!GetFileAttributesExA(host_path(rest).c_str(), GetFileExInfoStandard, &d)) return ERR_NOENT;
         fill_stat(p, (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0, d.nFileSizeLow); return 0;
+#else
+        struct stat st{};
+        if (stat(host_path(rest).c_str(), &st)) return ERR_NOENT;
+        fill_stat(p, S_ISDIR(st.st_mode), S_ISDIR(st.st_mode) ? 0 : uint32_t(st.st_size));
+        return 0;
+#endif
     }
     return ERR_NOENT;
 }
@@ -147,10 +164,22 @@ static int64_t do_dopen(const std::string &path) {
         if (iso_find(rest, &lba, &size, &isdir) != 0 || !isdir) return ERR_NOENT;
         f.ents = iso_list_dir(lba, size);
     } else if (dev == "ms0" || dev == "fatms") {
+#ifdef _WIN32
         WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA((host_path(rest) + "/*").c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) return ERR_NOENT;
         do { f.ents.push_back({fd.cFileName, (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0, fd.nFileSizeLow}); } while (FindNextFileA(h, &fd));
         FindClose(h);
+#else
+        DIR* dir = opendir(host_path(rest).c_str());
+        if (!dir) return ERR_NOENT;
+        while (auto* entry = readdir(dir)) {
+            struct stat st{};
+            if (fstatat(dirfd(dir), entry->d_name, &st, 0)) continue;
+            bool folder = S_ISDIR(st.st_mode);
+            f.ents.push_back({entry->d_name, folder, folder ? 0u : uint32_t(st.st_size)});
+        }
+        closedir(dir);
+#endif
     } else return ERR_NOENT;
     f.serial = ++g_serial;
     uint32_t id = g_next_fd++; g_files[id] = f; return id;
@@ -179,9 +208,15 @@ HLE(sceIoDread) {
     memset(mem_ptr(p), 0, 0x158); fill_stat(p, e.dir, e.size);
     strncpy((char *)mem_ptr(p + 0x58), e.name.c_str(), 255); RET(1);
 }
+#ifdef _WIN32
 HLE(sceIoMkdir) { std::string d, r; split_path(mem_cstr(ARG(0)), d, r); if (d == "ms0") { CreateDirectoryA(host_path(r).c_str(), nullptr); RET(0); } else RET(ERR_NOENT); }
 HLE(sceIoRmdir) { std::string d, r; split_path(mem_cstr(ARG(0)), d, r); if (d == "ms0") { RemoveDirectoryA(host_path(r).c_str()); RET(0); } else RET(ERR_NOENT); }
 HLE(sceIoRemove) { std::string d, r; split_path(mem_cstr(ARG(0)), d, r); if (d == "ms0") { DeleteFileA(host_path(r).c_str()); RET(0); } else RET(ERR_NOENT); }
+#else
+HLE(sceIoMkdir) { std::string d, r; split_path(mem_cstr(ARG(0)), d, r); if (d == "ms0") { mkdir(host_path(r).c_str(), 0755); RET(0); } else RET(ERR_NOENT); }
+HLE(sceIoRmdir) { std::string d, r; split_path(mem_cstr(ARG(0)), d, r); if (d == "ms0") { rmdir(host_path(r).c_str()); RET(0); } else RET(ERR_NOENT); }
+HLE(sceIoRemove) { std::string d, r; split_path(mem_cstr(ARG(0)), d, r); if (d == "ms0") { unlink(host_path(r).c_str()); RET(0); } else RET(ERR_NOENT); }
+#endif
 HLE(sceIoRename) { std::string d, r, d2, r2; split_path(mem_cstr(ARG(0)), d, r); split_path(mem_cstr(ARG(1)), d2, r2);
     if (d == "ms0" && d2 == "ms0") { rename(host_path(r).c_str(), host_path(r2).c_str()); RET(0); } else RET(ERR_NOENT); }
 HLE(sceIoChdir) { std::string p = mem_cstr(ARG(0)); for (auto &ch : p) if (ch == 0x5c) ch = '/'; g_cwd = p; RET(0); }
@@ -228,7 +263,7 @@ struct IoSnap { std::map<uint32_t, File> files; std::map<uint32_t, int64_t> host
 std::shared_ptr<void> io_state_save(void) {
     auto s = std::make_shared<IoSnap>();
     s->files = g_files; s->next_fd = g_next_fd; s->cwd = g_cwd;
-    for (auto &kv : g_files) if (kv.second.kind == File::HOST && kv.second.fp) s->hostpos[kv.first] = _ftelli64(kv.second.fp);
+    for (auto &kv : g_files) if (kv.second.kind == File::HOST && kv.second.fp) s->hostpos[kv.first] = tf::platform::tell_file(kv.second.fp);
     return s;
 }
 void io_state_load(const std::shared_ptr<void> &p) {
@@ -244,7 +279,7 @@ void io_state_load(const std::shared_ptr<void> &p) {
             else if (f.kind == File::HOST) f.fp = fopen(f.path.c_str(), (f.flags & 0x0002) ? "r+b" : "rb");
             else if (f.kind == File::MOD) { uint64_t msize; if (!mods_open(f.lba, &f.fp, &f.base, &msize)) f.fp = nullptr; }
             else f.fp = nullptr;
-            if (f.fp && f.kind == File::HOST) { auto h = s.hostpos.find(kv.first); if (h != s.hostpos.end()) _fseeki64(f.fp, h->second, SEEK_SET); }
+            if (f.fp && f.kind == File::HOST) { auto h = s.hostpos.find(kv.first); if (h != s.hostpos.end()) tf::platform::seek_file(f.fp, h->second, SEEK_SET); }
         }
         nf[kv.first] = f;
     }

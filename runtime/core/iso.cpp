@@ -1,7 +1,15 @@
 /* Leitor minimo de ISO9660 (a ISO e fornecida pelo usuario; nada e distribuido). */
 #include "hle.h"
 #include <stdio.h>
+#include "platform_file.h"
+#include <cstring>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#endif
 #include <vector>
 #include <algorithm>
 #include <ctype.h>
@@ -19,6 +27,7 @@ void iso_close(void) { fold_close(); if (g_iso) { fclose(g_iso); g_iso = nullptr
  * Motivo: com a ISO num HD mecanico, o disco para de girar quando fica ocioso e a proxima leitura (ex.: ao carregar o
  * duelo) prendia o jogo ~2,3 s. Enquanto um trecho nao foi carregado, a leitura vai ao arquivo como antes.
  * TF_NO_ISO_CACHE=1 desliga. */
+#ifdef _WIN32
 static const uint64_t CHUNK = 4u << 20;
 static uint8_t *g_cache; static uint64_t g_isize; static std::vector<uint8_t> g_chunk_ok;
 static DWORD WINAPI iso_cache_thread(void *p) {
@@ -39,7 +48,7 @@ static DWORD WINAPI iso_cache_thread(void *p) {
 }
 static void iso_cache_start(const wchar_t *wp) {
     if (getenv("TF_NO_ISO_CACHE")) return;
-    _fseeki64(g_iso, 0, SEEK_END); g_isize = (uint64_t)_ftelli64(g_iso);
+    tf::platform::seek_file(g_iso, 0, SEEK_END); g_isize = (uint64_t)tf::platform::tell_file(g_iso);
     if (!g_isize || g_isize > (4ull << 30)) return;
     g_cache = (uint8_t *)VirtualAlloc(nullptr, (SIZE_T)g_isize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!g_cache) { fprintf(stderr, "[iso] sem memoria para o cache da ISO; lendo do disco\n"); return; }
@@ -52,26 +61,44 @@ static bool iso_cached(uint64_t pos, uint64_t n) {
     return true;
 }
 
+#endif
+
+static uint32_t disc_word(const uint8_t* p) {
+    return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
 bool iso_open(const char *path, bool cache) {   /* caminho em UTF-8 (aceita acentos no Windows) */
+#ifdef _WIN32
     wchar_t wp[1024];
     bool wide = MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, 1024) != 0;
     g_iso = wide ? _wfopen(wp, L"rb") : fopen(path, "rb");
+#else
+    (void)cache; // Linux uses the kernel page cache.
+    g_iso = fopen(path, "rb");
+#endif
     if (!g_iso) return false;
     uint8_t pvd[2048]; fseek(g_iso, 16 * 2048, SEEK_SET);
     if (fread(pvd, 1, 2048, g_iso) != 2048 || memcmp(pvd + 1, "CD001", 5) != 0) { fclose(g_iso); g_iso = nullptr; return false; }
-    g_root_lba = *(uint32_t *)(pvd + 156 + 2); g_root_size = *(uint32_t *)(pvd + 156 + 10);
+    g_root_lba = disc_word(pvd + 156 + 2); g_root_size = disc_word(pvd + 156 + 10);
+#ifdef _WIN32
     if (wide && cache) iso_cache_start(wp);
+#endif
     return true;
 }
 int iso_read_raw(uint32_t lba, uint32_t off, void *dst, uint32_t n);
 int iso_read(uint32_t lba, uint32_t off, void *dst, uint32_t n) { return fold_active() ? fold_read(lba, off, dst, n) : iso_read_raw(lba, off, dst, n); }
-uint64_t iso_image_size(void) { if (!g_iso) return 0; _fseeki64(g_iso, 0, SEEK_END); return (uint64_t)_ftelli64(g_iso); }
+uint64_t iso_image_size(void) { if (!g_iso) return 0; tf::platform::seek_file(g_iso, 0, SEEK_END); return (uint64_t)tf::platform::tell_file(g_iso); }
 int iso_read_raw(uint32_t lba, uint32_t off, void *dst, uint32_t n) {   /* sempre da ISO (ignora a pasta) */
     if (!g_iso) return -1;
     uint64_t pos = (uint64_t)lba * 2048 + off;
+#ifdef _WIN32
     if (iso_cached(pos, n)) { memcpy(dst, g_cache + pos, n); return (int)n; }
-    _fseeki64(g_iso, (int64_t)pos, SEEK_SET);
+    tf::platform::seek_file(g_iso, (int64_t)pos, SEEK_SET);
     return (int)fread(dst, 1, n, g_iso);
+#else
+    ssize_t count;
+    do { count = pread(fileno(g_iso), dst, n, pos); } while (count < 0 && errno == EINTR);
+    return static_cast<int>(count);
+#endif
 }
 static bool eq_nocase(const char *a, size_t na, const std::string &b) {
     if (na != b.size()) return false;
@@ -94,11 +121,11 @@ int64_t iso_find(const std::string &path, uint32_t *lba, uint32_t *size, bool *i
         for (uint32_t o = 0; o < cs;) {
             uint8_t len = d[o];
             if (!len) { o = (o + 2048) & ~2047u; continue; }
-            if (len < 34 || o + len > cs || o + 33u + d[o + 32] > cs) break;   /* registro fora do diretorio (ISO corrompida) */
+            if (len < 34 || len > cs - o || 33u + d[o + 32] > len) break;   /* registro fora do diretorio (ISO corrompida) */
             uint8_t nl = d[o + 32]; const char *nm = (const char *)&d[o + 33];
             size_t n = nl; for (size_t i = 0; i < nl; i++) if (nm[i] == ';') { n = i; break; }
             if (eq_nocase(nm, n, comp) && !(nl == 1 && nm[0] < 2)) {
-                cl = *(uint32_t *)&d[o + 2]; cs = *(uint32_t *)&d[o + 10]; dir = (d[o + 25] & 2) != 0; found = true; break;
+                cl = disc_word(&d[o + 2]); cs = disc_word(&d[o + 10]); dir = (d[o + 25] & 2) != 0; found = true; break;
             }
             o += len;
         }
@@ -114,11 +141,11 @@ std::vector<DirEnt> iso_list_dir(uint32_t lba, uint32_t size) {
     for (uint32_t o = 0; o < size;) {
         uint8_t len = d[o];
         if (!len) { o = (o + 2048) & ~2047u; continue; }
-        if (len < 34 || o + len > size || o + 33u + d[o + 32] > size) break;   /* registro fora do diretorio (ISO corrompida) */
+        if (len < 34 || len > size - o || 33u + d[o + 32] > len) break;   /* registro fora do diretorio (ISO corrompida) */
         uint8_t nl = d[o + 32]; std::string nm((const char *)&d[o + 33], nl);
         size_t sc = nm.find(';'); if (sc != std::string::npos) nm.resize(sc);
         if (nl == 1 && d[o + 33] == 0) nm = "."; else if (nl == 1 && d[o + 33] == 1) nm = "..";
-        out.push_back({nm, (d[o + 25] & 2) != 0, *(uint32_t *)&d[o + 10], *(uint32_t *)&d[o + 2]});
+        out.push_back({nm, (d[o + 25] & 2) != 0, disc_word(&d[o + 10]), disc_word(&d[o + 2])});
         o += len;
     }
     return out;

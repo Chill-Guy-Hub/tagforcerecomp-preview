@@ -7,7 +7,11 @@
 #include "ctl.h"
 #include "util.h"
 #include "hle.h"
+#ifdef _WIN32
 #include <windows.h>
+#endif
+#include <chrono>
+#include <thread>
 #include "raster_pool.h"
 #include "gpu.h"
 #include "pacing.h"
@@ -837,7 +841,7 @@ static Shadow *shadow_for(uint32_t addr, uint32_t stride, uint32_t zaddr, uint32
  * entram na sombra; ela fica marcada como incompleta e o quadro sai em resolucao nativa (a sombra e refeita a partir dele).
  * Assim efeitos pesados (invocacoes, cut-ins) nunca passam do custo nativo + orcamento. TF_RES_BUDGET_MS (padrao 15; 0 = sem limite). */
 static double g_sh_us;   /* tempo gasto na sombra desde a ultima apresentacao */
-static double qpc_us() { LARGE_INTEGER c, f; QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f); return (double)c.QuadPart * 1e6 / (double)f.QuadPart; }
+static double qpc_us() { return gpu_now_us(); }
 static const double g_budget_max_us = (getenv("TF_RES_BUDGET_MS") ? atof(getenv("TF_RES_BUDGET_MS")) : 15.0) * 1000.0;
 static double g_budget_us = g_budget_max_us;   /* orcamento atual: o de TF_RES_BUDGET_MS e o TETO; ge_res_feedback o reduz se o quadro estoura */
 /* Orcamento adaptativo: display.cpp informa o tempo de trabalho de cada quadro (sem o Sleep do limitador). O custo nativo, a
@@ -904,7 +908,9 @@ const uint32_t *ge_shadow_get(uint32_t addr, uint32_t fmt, int *w, int *h, uint3
 struct GFbRec { bool used; uint32_t addr, stride, zaddr, zstride; int res, id; bool stale; int ticket; bool ckp; bool prot, needResync, nativeFresh; uint64_t lastFault, lastBad; int nw, nh; bool isRtt; uint64_t lastUse; bool stOk; int stw, sth; uint32_t nat[240 * 136]; };   /* stOk: o buffer de stencil da GPU e igual ao alfa do PSP na regiao [0,stw)x[0,sth) (ver gpu_shadow_pass_impl) */   /* nat: nativo amostrado (1 de cada 2x2) quando a comparacao comecou */
 static GFbRec g_gf[4]; static unsigned g_gf_next;
 static GFbRec g_rt[12];   /* alvos de render-to-texture na GPU (o nativo dos alvos e SEMPRE mantido: a imagem da GPU e so uma copia melhor, refeita do nativo se houver duvida) */
+#ifdef _WIN32
 static const bool g_skip_ok = !(getenv("TF_GPU_SKIPNATIVE") && atoi(getenv("TF_GPU_SKIPNATIVE")) == 0);
+#endif
 static uint64_t g_gpu_faults, g_gpu_skipframes, g_gpu_frames;
 static uint32_t g_small[480 * 272]; static bool g_small_valid;   /* ultima reducao 480x272 (ABGR) recebida da GPU: deteccao da tela de carregamento */
 static size_t prot_bytes(const GFbRec &f) { return ((size_t)f.stride * 272 * 4 + 4095) & ~(size_t)4095; }
@@ -977,7 +983,9 @@ static void gpu_materialize(GFbRec &f, bool write) {
     extern uint64_t display_frames(void);
     if (!f.prot) return;
     double t0 = gpu_now_us();
+#ifdef _WIN32
     DWORD old; VirtualProtect(mem_ptr(f.addr), prot_bytes(f), PAGE_READWRITE, &old);   /* antes de escrever, senao a escrita cairia aqui de novo */
+#endif
     f.prot = false; f.ckp = false;
     /* so escrita/estado sem suporte mantem o buffer no modo hibrido por alguns quadros; uma leitura (ex.: o jogo copia o quadro com uma
      * transferencia do GE) deixa o nativo valido ("fresh") so ate a proxima primitiva, que reprotege as paginas */
@@ -990,6 +998,7 @@ static void gpu_materialize(GFbRec &f, bool write) {
     }
     g_gpu_us[5] += gpu_now_us() - t0;
 }
+#ifdef _WIN32
 static LONG CALLBACK vram_fault(EXCEPTION_POINTERS *ep) {
     static bool busy;
     if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || !g_gpu_on || busy) return EXCEPTION_CONTINUE_SEARCH;
@@ -1014,6 +1023,7 @@ static LONG CALLBACK vram_fault(EXCEPTION_POINTERS *ep) {
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
 /* texturas: cache na GPU */
 struct GTKey { uint32_t addr, psm, w, h, bw, swz, pal; bool operator<(const GTKey &o) const { return memcmp(this, &o, sizeof *this) < 0; } };
 struct GTEnt { uint32_t id; uint64_t hash, stamp, used; uint32_t dh = 0; bool awaiting = false; int akind = 0; uint64_t bytes = 0, retry = 0; uint32_t tcol = 0xffffffffu; uint64_t asked = 0; };   /* asked: quadro em que a substituta foi pedida */   /* tcol: cor media da original (escolha da variante por paleta) */   /* dh: hash dos dados (texrepl); awaiting: substituta/ampliacao em curso (akind 0 = PNG, 1 = Scale2x) */
@@ -1139,7 +1149,7 @@ static int repl_get(uint32_t dh, int ow, int oh, std::shared_ptr<TexReplImg> &ri
     extern uint64_t display_frames(void);
     static uint64_t frame = ~0ull; static double spent; if (display_frames() != frame) { frame = display_frames(); spent = 0; }
     const double t0 = gpu_now_us();
-    while (st == 1 && spent + (gpu_now_us() - t0) < limit) { Sleep(1); st = texrepl_get(dh, CMD(0xb8) & 0xf0f, ow, oh, ri, tcol); }
+    while (st == 1 && spent + (gpu_now_us() - t0) < limit) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); st = texrepl_get(dh, CMD(0xb8) & 0xf0f, ow, oh, ri, tcol); }
     spent += gpu_now_us() - t0; g_fc_wait_ms += (gpu_now_us() - t0) / 1000.0;
     { const double w = (gpu_now_us() - t0) / 1000.0; static int told; if (w > 15.0 && told < 200) { told++; fprintf(stderr, "[texturas] espera lenta %.0f ms pela substituta %08x (%s, limite do quadro %.0f ms)%c", w, dh, st == 1 ? "ainda carregando: fila de leitura" : "chegou", limit / 1000.0, 10); } }
     return st;
@@ -1527,19 +1537,23 @@ int ge_gpu_frame(uint32_t addr, uint32_t fmt) {
     if (sync) { int t = gpu_check_start(f->id); if (t >= 0) { f->ticket = t; f->ckp = true; check(*f); } }
     else g_ck_pend = (int)(f - g_gf);
     /* entra no modo sem raster nativo depois de 3 quadros sem acesso nem divergencia */
+#ifdef _WIN32
     if (g_skip_ok) for (auto &r : g_gf) {
         if (!r.used || r.prot || r.stale || r.needResync || !skip_eligible(r) || fr < std::max(r.lastFault, r.lastBad) + 3) continue;
         if (&r == f && native) continue;
         DWORD old; if (!VirtualProtect(mem_ptr(r.addr), prot_bytes(r), PAGE_NOACCESS, &old)) continue;
         r.prot = true; r.ckp = false;
     }
+#endif
     return native ? -1 : f->id;
 }
 void ge_set_gpu(bool on) {
     if (on == g_gpu_on) return;
     if (!on) { gpu_reset_fbs(); gpu_tex_clear(); }
     g_gpu_on = on;
+#ifdef _WIN32
     if (on) { static bool h; if (!h) { h = true; AddVectoredExceptionHandler(1, vram_fault); } }
+#endif
     g_small_valid = false;
     for (auto &s : g_sh) s = Shadow();
     fprintf(stderr, "[gpu] renderizador por GPU %s\n", on ? "ligado" : "desligado");
@@ -1677,7 +1691,7 @@ static void draw_prim(GeList &l, uint32_t data) {
     }
     static const char *ptf = getenv("GE_PRIMTIME_FRAME"); extern uint64_t display_frames(void);
     bool pt = ptf && display_frames() == (uint64_t)atoll(ptf);
-    auto now_us = []() { LARGE_INTEGER c, f; QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f); return (double)c.QuadPart * 1e6 / f.QuadPart; };
+    auto now_us = []() { return gpu_now_us(); };
     double t0 = pt ? now_us() : 0;
     bool native = true;   /* rasterizar no quadro nativo? (nao, se o buffer esta no modo sem raster nativo e a GPU desenhou) */
     if (g_gpu_on && R.psm == 3) {
@@ -1688,7 +1702,9 @@ static void draw_prim(GeList &l, uint32_t data) {
             if (gf->needResync && !gf->prot) { gpu_fb_resync(*gf); gf->needResync = false; }   /* a CPU escreveu no quadro: a GPU parte do nativo */
             if (gf->nativeFresh) {   /* o nativo foi reconstruido so para uma leitura: com a nova primitiva ele volta a ficar desatualizado */
                 gf->nativeFresh = false;
+#ifdef _WIN32
                 DWORD old; if (g_skip_ok && !gf->stale && !gf->needResync && VirtualProtect(mem_ptr(gf->addr), prot_bytes(*gf), PAGE_NOACCESS, &old)) gf->prot = true;
+#endif
             }
             bool ok = gpu_shadow_pass(job, gf);
             if (gf->prot) { if (ok) native = false; else gpu_materialize(*gf); }

@@ -48,7 +48,18 @@ if(TF_BUILD_PLATFORM_TESTS)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             find_package(Threads REQUIRED)
+            add_executable(tf_linux_disc_test tools/build/test_disc_linux.cpp
+                runtime/core/iso.cpp runtime/core/isofolder.cpp runtime/core/install.cpp
+                runtime/core/util.cpp runtime/gpu/pacing.cpp)
+            target_include_directories(tf_linux_disc_test PRIVATE runtime/core runtime/hle runtime/gpu runtime/mods)
+            target_compile_definitions(tf_linux_disc_test PRIVATE PSP_TRACE)
+            target_link_libraries(tf_linux_disc_test PRIVATE Threads::Threads)
+            if(BUILD_TESTING)
+                add_test(NAME linux_disc_roundtrip COMMAND tf_linux_disc_test)
+            endif()
             add_library(tf_linux_compile OBJECT
+                runtime/core/savestate.cpp runtime/hle/hle_io.cpp
+                runtime/hle/hle_utility.cpp runtime/hle/hle_ge.cpp
                 runtime/core/kernel.cpp runtime/hle/hle_audio.cpp runtime/hle/hle_mpeg.cpp
                 runtime/gpu/gpu.cpp runtime/gpu/hdfont.cpp runtime/gpu/interp.cpp)
             target_compile_definitions(tf_linux_compile PRIVATE PSP_TRACE)

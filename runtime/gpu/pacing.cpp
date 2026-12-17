@@ -1,7 +1,12 @@
 #include "pacing.h"
 #include "util.h"
+#ifdef _WIN32
 #include <windows.h>
 #include <dwmapi.h>
+#else
+#include <chrono>
+#include <thread>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +15,18 @@
 #include <vector>
 
 namespace {
-LARGE_INTEGER g_freq; bool g_init;
+int64_t frequency;
+bool g_init;
+int64_t clock_ticks() {
+#ifdef _WIN32
+    LARGE_INTEGER n;
+    QueryPerformanceCounter(&n);
+    return n.QuadPart;
+#else
+    using namespace std::chrono;
+    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+#endif
+}
 int64_t g_grid;                 /* proximo vblank nominal */
 int64_t g_lastx;                /* alvo da saida anterior (a cadeia usa o alvo, nao a hora real: o atraso de cada espera nao se acumula) */
 int64_t g_exit_qpc; bool g_have_exit;
@@ -53,14 +69,23 @@ double g_ph_sum, g_ph_abs; int g_ph_n;   /* estatistica do erro de fase (TF_LAT_
 
 void init(void) {
     if (!g_init) {
-        QueryPerformanceFrequency(&g_freq); LARGE_INTEGER n; QueryPerformanceCounter(&n); g_grid = n.QuadPart; g_init = true;
+#ifdef _WIN32
+        LARGE_INTEGER freq;
+        QueryPerformanceFrequency(&freq);
+        frequency = freq.QuadPart;
+#else
+        frequency = 1000000000;
+#endif
+        g_grid = clock_ticks();
+        g_init = true;
         if (const char *e = getenv("TF_RITMO_FASE")) g_fase = std::max(0.0, std::min(0.99, atof(e)));
         if (const char *e = getenv("TF_RITMO_FASE120")) g_fase120 = std::max(0.0, std::min(0.99, atof(e)));
     }
 }
-int64_t nominal(void) { return g_freq.QuadPart * 1001 / 60000; }   /* 1/59,94 s */
+int64_t nominal(void) { return frequency * 1001 / 60000; }   /* 1/59,94 s */
 int64_t step(void) { return g_vb_lock ? g_vb_period * g_vb_k : nominal(); }
 void vsync_poll(void) {   /* relogio do monitor (DWM) a cada ~0,5 s; decide a sincronia */
+#ifdef _WIN32
     if (g_vb_poll++ % 30) return;
     static const bool off = getenv("TF_RITMO_SEM_FASE") != nullptr;
     DWM_TIMING_INFO ti = {}; ti.cbSize = sizeof ti;
@@ -73,10 +98,14 @@ void vsync_poll(void) {   /* relogio do monitor (DWM) a cada ~0,5 s; decide a si
     }
     if (lock != g_vb_lock || k != g_vb_k) {   /* no log so a 1a vez de cada situacao (as telas de carregamento desligam o limitador e religam) */
         static int64_t told_lock; static bool told_free;
-        if (lock && told_lock != g_vb_period * k) { told_lock = g_vb_period * k; fprintf(stderr, "[ritmo] monitor %.2f Hz: quadros a %.3f/s (%d atualizacao(oes) cada), apresentacoes na fase %.2f das atualizacoes%c", hz, (double)g_freq.QuadPart / (double)(g_vb_period * k), k, g_fase, 10); }
+        if (lock && told_lock != g_vb_period * k) { told_lock = g_vb_period * k; fprintf(stderr, "[ritmo] monitor %.2f Hz: quadros a %.3f/s (%d atualizacao(oes) cada), apresentacoes na fase %.2f das atualizacoes%c", hz, (double)frequency / (double)(g_vb_period * k), k, g_fase, 10); }
         if (!lock && !told_free && g_lock_allow && !off && hz > 0) { told_free = true; fprintf(stderr, "[ritmo] monitor %.2f Hz (janela em %d Hz): sem sincronia (60 nao divide), ritmo proprio de 59,94%c", hz, g_mon_hz, 10); }
         g_vb_lock = lock; g_vb_k = k;
     }
+#else
+    // Keep the nominal frame grid without a monitor refresh timestamp.
+    g_vb_lock = false;
+#endif
 }
 }
 
@@ -89,7 +118,7 @@ int64_t pace_async_target(int64_t call_entry) {
     /* o jogo chega (p90), desenha os 3 intermediarios e a copia do real (~1 ms de CPU) e a GPU termina (g_as_gpu, aprendido com os atrasos) */
     const double alvo = std::max(1.5, std::min(pace_ms(step()) * 1.8, s[(n * 9) / 10] + 1.0 + g_as_gpu));
     if (alvo > g_as_off) g_as_off = alvo; else g_as_off = std::max(alvo, g_as_off - 0.1);   /* sobe na hora, desce devagar (a malha de fase acompanha) */
-    const int64_t raw_target = g_exit_qpc + (int64_t)(g_as_off * (double)g_freq.QuadPart / 1000.0);
+    const int64_t raw_target = g_exit_qpc + (int64_t)(g_as_off * (double)frequency / 1000.0);
     if (g_vb_lock && g_vb_period > 0) {
         const int64_t P = g_vb_period;
         const int64_t phase_target = (int64_t)(g_fase120 * (double)P);
@@ -114,16 +143,16 @@ void pace_presented(int64_t start) {
     const bool q = g_sub >= 2 && start;
     const int64_t P = g_vb_period, alvo = g_vb_ref + (int64_t)((q ? g_fase120 : g_fase) * (double)P);
     int64_t e = ((q ? start : g_last_present) - alvo) % P; if (e < 0) e += P; if (e >= P / 2) e -= P;
-    const int64_t lim = g_freq.QuadPart * 3 / 10000 / g_sub;   /* 0,3 ms por apresentacao (no 120 FPS sao o dobro de apresentacoes: metade cada) */
+    const int64_t lim = frequency * 3 / 10000 / g_sub;   /* 0,3 ms por apresentacao (no 120 FPS sao o dobro de apresentacoes: metade cada) */
     const int64_t corr = std::max(-lim, std::min(lim, -e / (4 * g_sub)));
     if (g_lastx) g_lastx += corr;
     g_grid += corr;
     if (g_dbg) { const double ms = pace_ms(e); g_ph_sum += ms; g_ph_abs += fabs(ms); if (++g_ph_n >= 600) { fprintf(stderr, "[lat] fase das apresentacoes: erro medio %.2f ms, medio absoluto %.2f ms (periodo do monitor %.2f ms)%c", g_ph_sum / g_ph_n, g_ph_abs / g_ph_n, pace_ms(P), 10); g_ph_sum = g_ph_abs = 0; g_ph_n = 0; } }
 }
 
-int64_t pace_now(void) { init(); LARGE_INTEGER n; QueryPerformanceCounter(&n); return n.QuadPart; }
-double pace_ms(int64_t ticks) { init(); return (double)ticks * 1000.0 / (double)g_freq.QuadPart; }
-int64_t pace_ticks(double ms) { init(); return (int64_t)(ms * (double)g_freq.QuadPart / 1000.0); }
+int64_t pace_now(void) { init(); return clock_ticks(); }
+double pace_ms(int64_t ticks) { init(); return (double)ticks * 1000.0 / (double)frequency; }
+int64_t pace_ticks(double ms) { init(); return (int64_t)(ms * (double)frequency / 1000.0); }
 /* hora de uma apresentacao que deveria sair em `ideal`, sem passar da saida desta chamada (o jogo e o audio esperam por ela): no maximo 0,5 ms
  * antes da saida marcada, e nunca antes de `earliest` (a atualizacao do monitor que mostra a imagem anterior) */
 int64_t pace_fit_call(int64_t ideal, int64_t earliest) {
@@ -136,6 +165,7 @@ int64_t pace_fit_call(int64_t ideal, int64_t earliest) {
  * Aqui: temporizador de alta resolucao ate ~1,5 ms antes e o resto em espera ativa. */
 void pace_wait_until(int64_t target) {
     init();
+#ifdef _WIN32
     static HANDLE tm = nullptr; static bool tried;
     if (!tried) {
         tried = true;
@@ -151,6 +181,10 @@ void pace_wait_until(int64_t target) {
             else Sleep((DWORD)(ms - 1.5));
         } else YieldProcessor();
     }
+#else
+    const int64_t t0 = pace_now();
+    if (target > t0) std::this_thread::sleep_for(std::chrono::nanoseconds(target - t0));
+#endif
     g_slept_ms += pace_ms(pace_now() - t0);
 }
 
@@ -159,7 +193,7 @@ void pace_grid(bool sleep) {
     g_grid += step();
     const int64_t now = pace_now();
     if (now < g_grid) { if (sleep) pace_wait_until(g_grid); }
-    else if (now - g_grid > g_freq.QuadPart / 10) g_grid = now;   /* atrasado mais de 100 ms: nao tenta recuperar (senao a grade ficava para tras para sempre) */
+    else if (now - g_grid > frequency / 10) g_grid = now;   /* atrasado mais de 100 ms: nao tenta recuperar (senao a grade ficava para tras para sempre) */
 }
 
 /* Exit schedule catch-up (2026-10-20). The exit chain used to restart from "now" whenever a call came out late, so every late present (a missed
@@ -253,7 +287,7 @@ int64_t pace_defer_target(int64_t call_entry) {
     /* o real sai 1 passo depois do intermediario, no inicio da chamada do proximo quadro novo: a fase precisa cobrir o trabalho do jogo (p90 + 1 ms) */
     const double alvo = std::min(pace_ms(step()) - 0.7, std::max(2.0, s[(n * 9) / 10] + 1.0));
     if (alvo > g_def_off) g_def_off = alvo; else g_def_off = std::max(alvo, g_def_off - 0.1);   /* sobe na hora (o real nunca atrasa), desce devagar (a malha de fase acompanha) */
-    return g_exit_qpc + step() + (int64_t)(g_def_off * (double)g_freq.QuadPart / 1000.0);
+    return g_exit_qpc + step() + (int64_t)(g_def_off * (double)frequency / 1000.0);
 }
 void pace_defer_need(double need_ms) {
     g_def_need[g_def_ni++ % 45] = need_ms; g_def_frames++;
@@ -310,7 +344,7 @@ int64_t pace_mid_target(int64_t call_entry, bool want_quarter, bool *quarter) {
     if (q) off = std::min(off, pace_ms(step()) / 2.0 + 0.5);
     if (quarter) *quarter = q;
     g_off_ms = off;
-    return g_exit_qpc + (int64_t)(off * (double)g_freq.QuadPart / 1000.0);
+    return g_exit_qpc + (int64_t)(off * (double)frequency / 1000.0);
 }
 void pace_gpu_done(void) {
     static const bool off = getenv("TF_RITMO_SEM_GPU") != nullptr;   /* A/B: sem a fase da GPU */
