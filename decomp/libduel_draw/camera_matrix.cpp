@@ -90,7 +90,7 @@ static void swap_PushSavedCameraMatrices(SwapCtx &x) {
         x.callNidKeepRegs(ehsys::nid::MatrixMode);
         x.callNidKeepRegs(ehsys::nid::PushMatrixStack);
         x.c->r[4] = kSavedCameraMatrices + index * sizeof(Matrix4x4);
-        x.callNidKeepRegs(ehsys::nid::LoadMatrix34);
+        x.callNidKeepRegs(ehsys::nid::SetCurrentMatrix34);
     }
 }
 static SwapReg reg_PushSavedCameraMatrices({"libduel_draw.PushSavedCameraMatrices", MODULE, offsetOf(0x09A3863C), swap_PushSavedCameraMatrices});

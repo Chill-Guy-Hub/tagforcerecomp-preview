@@ -10,7 +10,7 @@ using namespace duel_draw;
 
 /* FUN_09a3844c(): restores the prior projection parameters and selects the model stack. */
 static void swap_RestoreSavedProjection(SwapCtx &x) {
-    const ProjectionParameters &saved = x.at<ProjectionParameters>(x.addr(offsetOf(kSavedProjectionParameters)));
+    const ProjectionParameters &saved = x.at<ProjectionParameters>(x.addr(offsetOf(kProjectionParameters)));
     x.c->r[4] = 0;
     x.callNidKeepRegs(ehsys::nid::MatrixMode);
     x.callNidKeepRegs(ehsys::nid::PopMatrixStack);
@@ -30,8 +30,8 @@ static void swap_StripMatrixTranslation(SwapCtx &x) {
     GuestStack frame(x, 80);
     const uint32_t temporary = frame.addr() + 16;
     x.callNid(ehsys::nid::CopyMatrix4x4, temporary, input);
-    Matrix4x4 &matrix = x.at<Matrix4x4>(temporary);
-    x.c->r[4] = temporary + offsetof(Matrix4x4, row3);
+    Matrix4x4Rows &matrix = x.at<Matrix4x4Rows>(temporary);
+    x.c->r[4] = temporary + offsetof(Matrix4x4Rows, row3);
     x.c->f[12].f = 0.0f;
     x.c->f[13].f = 0.0f;
     x.c->f[14].f = 0.0f;
