@@ -1,0 +1,92 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "host-checks",
+      "displayName": "Portable tooling tests",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/host-checks",
+      "cacheVariables": {
+        "TF_BUILD_WINDOWS_RUNTIME": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "TF_BUILD_WINDOWS_RUNTIME": "ON",
+        "BUILD_TESTING": "ON",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -g"
+      }
+    },
+    {
+      "name": "windows-ucrt",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build/windows-ucrt",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_RC_COMPILER": "windres"
+      }
+    },
+    {
+      "name": "windows-cross",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build/windows-cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/mingw-x86_64.cmake"
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "host-checks",
+      "configurePreset": "host-checks"
+    },
+    {
+      "name": "windows-ucrt",
+      "configurePreset": "windows-ucrt"
+    },
+    {
+      "name": "windows-cross",
+      "configurePreset": "windows-cross"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "host-checks",
+      "configurePreset": "host-checks",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "windows-ucrt",
+      "configurePreset": "windows-ucrt",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "windows-cross",
+      "configurePreset": "windows-cross",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    }
+  ]
+}
