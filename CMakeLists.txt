@@ -1,0 +1,102 @@
+cmake_minimum_required(VERSION 3.21)
+project(TagForceRecomp LANGUAGES NONE)
+
+# The portable configuration deliberately does not enable a native runtime.
+# Until the Win32 backend is ported, only a Windows-target compiler builds it.
+option(TF_BUILD_WINDOWS_RUNTIME "Build the existing Windows runtime executable" OFF)
+include(CTest)
+find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+
+if(BUILD_TESTING)
+    add_test(NAME shader_generator
+        COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+            -s "${PROJECT_SOURCE_DIR}/tools/build" -p test_spv2h.py)
+endif()
+
+if(NOT TF_BUILD_WINDOWS_RUNTIME)
+    message(STATUS "Portable tooling configuration (no runtime executable)")
+    return()
+endif()
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    message(FATAL_ERROR
+        "The runtime currently targets Windows. Use windows-ucrt, a Windows "
+        "cross toolchain, or host-checks for portable tooling tests.")
+endif()
+
+enable_language(CXX RC)
+if(NOT MINGW OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    message(FATAL_ERROR "The existing Windows runtime requires MinGW GCC.")
+endif()
+
+find_program(TF_GLSLC NAMES glslc glslc.exe REQUIRED)
+find_path(TF_FFMPEG_INCLUDE_DIR NAMES libavcodec/avcodec.h REQUIRED)
+find_path(TF_VULKAN_INCLUDE_DIR NAMES vulkan/vulkan.h REQUIRED)
+
+# Keep the existing source-relative shader header location for compatibility.
+# The generator already checks freshness and writes the result atomically.
+set(TF_SHADER_HEADER "${PROJECT_SOURCE_DIR}/gen/gpu_spv.h")
+add_custom_target(tf_shaders
+    COMMAND "${CMAKE_COMMAND}" -E env "GLSLC=${TF_GLSLC}"
+        "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build/spv2h.py"
+    BYPRODUCTS "${TF_SHADER_HEADER}"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    VERBATIM)
+
+# Use the same translation units as tools/build.sh.
+file(GLOB TF_RUNTIME_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/runtime/*/*.cpp")
+file(GLOB TF_DECOMP_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/decomp/*/*.cpp")
+list(APPEND TF_RUNTIME_SOURCES "${PROJECT_SOURCE_DIR}/decomp/decomp.cpp")
+
+# Resource compiler needs absolute paths when invoked from an out-of-tree build.
+set(TF_MANIFEST "${PROJECT_SOURCE_DIR}/runtime/app.manifest")
+set(TF_CONTROLLER_IMAGE "${PROJECT_SOURCE_DIR}/assets/ui/xbox-controller.png")
+set(TF_RESOURCE_DEPS "${TF_MANIFEST}" "${TF_CONTROLLER_IMAGE}")
+set(TF_ICON_ENTRY "")
+if(EXISTS "${PROJECT_SOURCE_DIR}/runtime/app.ico")
+    set(TF_ICON_ENTRY "1 ICON \"${PROJECT_SOURCE_DIR}/runtime/app.ico\"")
+    list(APPEND TF_RESOURCE_DEPS "${PROJECT_SOURCE_DIR}/runtime/app.ico")
+endif()
+set(TF_RESOURCE_FILE "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+file(CONFIGURE OUTPUT "${TF_RESOURCE_FILE}" CONTENT [=[
+1 24 "@TF_MANIFEST@"
+@TF_ICON_ENTRY@
+201 RCDATA "@TF_CONTROLLER_IMAGE@"
+]=] @ONLY)
+set_source_files_properties("${TF_RESOURCE_FILE}" PROPERTIES
+    OBJECT_DEPENDS "${TF_RESOURCE_DEPS}")
+
+# Match the version selected by the legacy build, with an explicit override.
+set(TF_APP_VERSION "" CACHE STRING "Application version (empty uses CHANGELOG)")
+if(TF_APP_VERSION STREQUAL "")
+    file(STRINGS "${PROJECT_SOURCE_DIR}/CHANGELOG.md" TF_VERSION_LINE
+        REGEX "^## \\[([0-9]+\\.)+[0-9]+\\]" LIMIT_COUNT 1)
+    if(TF_VERSION_LINE)
+        string(REGEX REPLACE "^## \\[([^]]+)\\].*" "\\1"
+            TF_APP_VERSION "${TF_VERSION_LINE}")
+    else()
+        set(TF_APP_VERSION "0.0.0")
+    endif()
+endif()
+
+add_executable(TagForceRecomp WIN32
+    ${TF_RUNTIME_SOURCES} ${TF_DECOMP_SOURCES} "${TF_RESOURCE_FILE}")
+add_dependencies(TagForceRecomp tf_shaders)
+set_target_properties(TagForceRecomp PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS NO)
+target_compile_definitions(TagForceRecomp PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:PSP_TRACE>
+    $<$<COMPILE_LANGUAGE:CXX>:TF_GAME_ID="ULES-00600">
+    $<$<COMPILE_LANGUAGE:CXX>:TF_APP_VERSION="${TF_APP_VERSION}">)
+target_compile_options(TagForceRecomp PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:-Wall>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-misleading-indentation>)
+target_include_directories(TagForceRecomp PRIVATE
+    runtime runtime/core runtime/hle runtime/gpu runtime/ui runtime/audio runtime/mods
+    "${TF_FFMPEG_INCLUDE_DIR}" "${TF_VULKAN_INCLUDE_DIR}")
+target_link_options(TagForceRecomp PRIVATE -static)
+target_link_libraries(TagForceRecomp PRIVATE
+    winhttp dwmapi gdi32 user32 comdlg32 shell32 winmm dinput8 dxguid
+    synchronization d3d11 dxgi d3dcompiler ole32 oleaut32 uuid windowscodecs gdiplus)
