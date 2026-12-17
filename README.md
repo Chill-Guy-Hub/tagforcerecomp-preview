@@ -105,6 +105,8 @@ replayed with `tools/test/replay.sh` (developers). `tools/test/tf.py` plays the 
 
 ## Build from source (developers)
 
+An experimental CMake/Ninja entry point is available for portable tooling checks and Windows-target builds. See [CMake portability foundation](docs/BUILD_PORTABILITY.md). The native Linux and macOS runtime ports are not implemented yet.
+
 Requirements: Windows 10/11, [MSYS2](https://www.msys2.org/) UCRT64 (`gcc`, `g++`, `windres`, `glslc`, FFmpeg and Vulkan headers),
 Python 3 with Pillow and numpy, Git Bash. **No Ghidra or any decompiler is needed.**
 
