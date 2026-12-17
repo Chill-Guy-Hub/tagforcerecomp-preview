@@ -1,0 +1,64 @@
+name: CMake portability checks
+on:
+  push:
+    branches:
+      - syruskyury-cmake-portability
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - CMakePresets.json
+      - 'cmake/**'
+      - 'tools/build/**'
+      - 'runtime/**'
+      - 'decomp/**'
+      - '.github/workflows/cmake-portability.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configure portable tooling
+        run: cmake --preset host-checks
+      - name: Build tooling target
+        run: cmake --build --preset host-checks
+      - name: Test shader generator
+        run: ctest --preset host-checks
+
+  windows-runtime:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-vulkan-headers
+      - name: Configure
+        run: cmake --preset windows-ucrt
+      - name: Build Windows runtime
+        run: cmake --build --preset windows-ucrt --parallel 2
+      - name: Test build tooling
+        run: ctest --preset windows-ucrt
