@@ -120,3 +120,18 @@ evidence; this partial Story duel does not prove complete-duel equivalence.
 ## Forty-three-swap checkpoint
 
 Session `sessao_20261217_111319` on the updated upstream merge completes145 ordinary commands at the previous frames, with14 byte-identical BMP captures and normal quit at7564. Original saves remain unchanged. The same seven functions are reached. The ten compact gates remain unreached. Their180 root instruction offsets pass independent original-MIPS tests. The official Windows session gate still stops at missing MSYS2. Detailed contracts and test scope are in [COMPACT_CALLBACK_GATES.md](COMPACT_CALLBACK_GATES.md).
+
+## Fifty-three-swap checkpoint
+
+Session `sessao_20261217_112638` completes145 acknowledged commands at the
+reference frames and14 captures match the43-swap reference byte for byte.
+Normal quit is acknowledged at7564, both processes exit0 and original save
+hashes remain unchanged. The same seven swaps execute. Only the locator has
+an eligible pure/r2 engine comparison, with no mismatch reported and success
+count unlogged. The other six reached effectful swaps provide execution
+evidence. Forty-six enabled new functions remain unreached.
+
+The final upstream mirror build and static scanner pass, reporting2973 tree
+swaps and53 new. The official Windows session check still stops at missing
+MSYS2. [Related callback contracts](RELATED_CALLBACK_GATES.md) document the
+latest ten roots, their independent instruction tests and provider boundaries.

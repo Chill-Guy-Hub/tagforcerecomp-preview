@@ -256,3 +256,5 @@ cover protocol5A phase reentry, paired ordinal queries, two protocol3F packet
 forms, protocol3B gating and its unknown0C halfword reader. Each real root has
 a separate contract; unreachable physical words and bounded provider limits
 are explicit.
+
+Ten [related callback gates](../../docs/tf1effects/RELATED_CALLBACK_GATES.md) cover metadata property lookup, paired owner-record requests, preparation flag lifetime, serial-query completion, signed LP arithmetic and coordinate forwarding. Their native ABI and independent test scopes are documented per root.
