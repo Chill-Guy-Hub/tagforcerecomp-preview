@@ -258,3 +258,5 @@ a separate contract; unreachable physical words and bounded provider limits
 are explicit.
 
 Ten [related callback gates](../../docs/tf1effects/RELATED_CALLBACK_GATES.md) cover metadata property lookup, paired owner-record requests, preparation flag lifetime, serial-query completion, signed LP arithmetic and coordinate forwarding. Their native ABI and independent test scopes are documented per root.
+
+Ten [context threshold/query chains](../../docs/tf1effects/CONTEXT_THRESHOLD_CHAINS.md) preserve full-word turn checks, independent count bounds, mutable five-slot scans, physical coordinate14 requests and fresh provider-driven context reads. Per-root ABI contracts and bounded original-instruction fixtures are documented separately from runtime reach.
