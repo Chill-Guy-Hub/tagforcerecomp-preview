@@ -1,3 +1,4 @@
+#include "platform_file.h"
 /* HLE: sceMpeg (filmes PSMF: abertura, invocacoes/ataques de monstros, Exodia, creditos).
  * O jogo usa o player de exemplo do SDK: uma thread de leitura enche o anel (sceMpegRingbufferPut chama o callback do
  * jogo, que le o arquivo), o laco principal pede um access unit de video/audio (GetAvcAu/GetAtracAu, com PTS a 90 kHz) e
@@ -55,8 +56,8 @@ static void hd_close(void) {
 }
 static std::wstring g_hd_file;
 static void hd_load_file(const std::wstring &file, std::vector<uint8_t> &data, std::vector<size_t> &aus) {   /* le o arquivo (centenas de MB) e acha os access units */
-    if (FILE *f = _wfopen(file.c_str(), L"rb")) {
-        _fseeki64(f, 0, SEEK_END); long long n = _ftelli64(f); _fseeki64(f, 0, SEEK_SET); if (n < 0) n = 0; data.resize((size_t)n);   /* 64 bits: video de mod pode passar de 2 GB */
+    if (FILE *f = tf::platform::open_read(file)) {
+        tf::platform::seek_file(f, 0, SEEK_END); long long n = tf::platform::tell_file(f); tf::platform::seek_file(f, 0, SEEK_SET); if (n < 0) n = 0; data.resize((size_t)n);   /* 64 bits: video de mod pode passar de 2 GB */
         if (fread(data.data(), 1, (size_t)n, f) != (size_t)n) data.clear();
         fclose(f);
     }
@@ -82,7 +83,7 @@ void mpeg_prewarm(void) {   /* chamado depois de mods_init */
     std::vector<std::wstring> files; mods_movie_hd_files(files);
     for (auto &f : files) {
         size_t a = f.find_last_of(L"\\/") + 1;
-        if (!_wcsnicmp(f.c_str() + a, L"opening", 7)) { P.file = f; P.th = std::thread(pre_run); return; }
+        if (!tf::platform::compare_prefix(f.c_str() + a, L"opening", 7)) { P.file = f; P.th = std::thread(pre_run); return; }
     }
 }
 static void hd_worker(void) {

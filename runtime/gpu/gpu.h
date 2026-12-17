@@ -3,7 +3,13 @@
  * primitiva dos buffers exibidos em N x a resolucao. Tudo roda na thread do jogo. */
 #pragma once
 #include <stdint.h>
+#ifdef _WIN32
 #include <windows.h>
+using GpuWindow = HWND;
+#else
+struct SDL_Window;
+using GpuWindow = SDL_Window*;
+#endif
 #include <vector>
 
 struct GpuVtx { float x, y, z, u, v, rw; uint32_t col; };   /* x,y nativos (0..480, 0..272); z 0..65535; u,v em texels; rw = 1/w; col ABGR */
@@ -35,7 +41,7 @@ double gpu_now_us(void);
 /* backend de GPU: Direct3D 11 (gpu_d3d11.cpp) ou Vulkan (gpu_vulkan.cpp); as funcoes gpu_* (gpu.cpp) chamam o backend escolhido */
 struct GpuBackend {
     const char *name;
-    bool (*init)(HWND); bool (*ready)(void); void (*release_swapchain)(void); const char *(*adapter_name)(void);
+    bool (*init)(GpuWindow); bool (*ready)(void); void (*release_swapchain)(void); const char *(*adapter_name)(void);
     int (*fb_create)(int, int, int); void (*fb_destroy)(int);
     void (*fb_upload)(int, const uint32_t *, uint32_t, const uint16_t *, uint32_t);
     int (*check_start)(int); bool (*check_get)(int, uint32_t *); bool (*fb_readback)(int, std::vector<uint32_t> &, int *, int *);
@@ -57,7 +63,7 @@ extern volatile bool g_excl_failed;   /* D3D11 Present keeps failing in exclusiv
 extern volatile bool g_gpu_lost;   /* a backend saw DEVICE_REMOVED / DEVICE_LOST (driver reset, TDR, GPU unplugged): display.cpp rebuilds the renderer between two frames */
 bool gpu_select(int renderer);   /* GFX_RENDER_D3D11 / GFX_RENDER_VULKAN: escolhe o backend (ainda sem iniciar); false = renderer invalido */
 const char *gpu_backend_name(void);
-bool gpu_init(HWND wnd);                             /* cria dispositivo e swapchain (idempotente); false = sem GPU */
+bool gpu_init(GpuWindow wnd);                             /* cria dispositivo e swapchain (idempotente); false = sem GPU */
 bool gpu_ready(void);
 bool gpu_set_exclusive(bool on);                     /* tela cheia exclusiva do backend atual; false = nao suportada ou recusada (fica em tela cheia sem bordas) */
 void gpu_release_swapchain(void);                    /* ao voltar para o renderizador por software */

@@ -6,10 +6,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <mutex>
+#include <thread>
+#include <chrono>
 
 double g_gpu_us[8], g_gpu_pipe_ms;
+#ifndef _WIN32
+double gpu_now_us(void) {
+    return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+#else
 double gpu_now_us(void) { LARGE_INTEGER c, f; QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f); return (double)c.QuadPart * 1e6 / (double)f.QuadPart; }
 
+#endif
 static const GpuBackend *g_b;
 /* 120 FPS com a thread de apresentacao (display.cpp): ela apresenta enquanto a thread do jogo desenha; toda chamada ao backend passa por esta
  * trava (recursiva: as funcoes daqui chamam umas as outras). Os desenhos do jogo pegam a trava por chamada (~20 ns cada). */
@@ -21,7 +29,7 @@ struct GpuLock {   /* TF_GPU_LOCK_LOG: registra esperas longas pela trava (diagn
         if (g_gpu_mu.try_lock()) return;
         static const bool lg = getenv("TF_GPU_LOCK_LOG") != nullptr; const double t0 = gpu_now_us();
         g_gpu_mu.lock(); g_gl_wait_us += gpu_now_us() - t0;
-        if (lg) { const double w = (gpu_now_us() - t0) / 1000.0; if (w > 3.0) fprintf(stderr, "[trava] thread %lu esperou %.1f ms pela GPU%c", GetCurrentThreadId(), w, 10); }
+        if (lg) { const double w = (gpu_now_us() - t0) / 1000.0; if (w > 3.0) fprintf(stderr, "[trava] thread %lu esperou %.1f ms pela GPU%c", static_cast<unsigned long>(std::hash<std::thread::id>{}(std::this_thread::get_id())), w, 10); }
     }
     ~GpuLock() { if (--t_gpu_depth == 0) g_gpu_mu.unlock(); }
 };
@@ -30,13 +38,16 @@ void gpu_lock_yield_begin(int *saved) { *saved = t_gpu_depth; if (t_gpu_depth) {
 void gpu_lock_yield_end(int saved) { if (saved) { g_gpu_mu.lock(); t_gpu_depth = saved; } }
 #define GL GpuLock gl_
 bool gpu_select(int renderer) { GL;
+#ifdef _WIN32
     if (renderer == GFX_RENDER_D3D11) g_b = &gpu_backend_d3d11;
-    else if (renderer == GFX_RENDER_VULKAN) g_b = &gpu_backend_vulkan;
+    else
+#endif
+    if (renderer == GFX_RENDER_VULKAN) g_b = &gpu_backend_vulkan;
     else return false;
     return true;
 }
 const char *gpu_backend_name(void) { return g_b ? g_b->name : "nenhum"; }
-bool gpu_init(HWND wnd) { GL; return g_b && g_b->init(wnd); }
+bool gpu_init(GpuWindow wnd) { GL; return g_b && g_b->init(wnd); }
 bool gpu_ready(void) { GL; return g_b && g_b->ready(); }
 bool gpu_set_exclusive(bool on) { GL; return g_b && g_b->set_exclusive && g_b->set_exclusive(on); }
 void gpu_release_swapchain(void) { GL; if (g_b) g_b->release_swapchain(); }

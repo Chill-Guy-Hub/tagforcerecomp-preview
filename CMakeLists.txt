@@ -46,6 +46,26 @@ if(TF_BUILD_PLATFORM_TESTS)
     # Compile the actual host translation unit natively, independent of the
     # still Windows-only application link.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+            find_package(Threads REQUIRED)
+            add_library(tf_linux_compile OBJECT
+                runtime/core/kernel.cpp runtime/hle/hle_audio.cpp runtime/hle/hle_mpeg.cpp
+                runtime/gpu/gpu.cpp runtime/gpu/hdfont.cpp runtime/gpu/interp.cpp)
+            target_compile_definitions(tf_linux_compile PRIVATE PSP_TRACE)
+            target_include_directories(tf_linux_compile PRIVATE
+                runtime runtime/core runtime/hle runtime/mods runtime/gpu runtime/audio runtime/ui)
+            add_executable(tf_linux_host_test tools/build/test_linux_host.cpp
+                runtime/core/gameid.cpp runtime/core/util.cpp runtime/gpu/raster_pool.cpp)
+            target_include_directories(tf_linux_host_test PRIVATE runtime/core runtime/gpu)
+            target_link_libraries(tf_linux_host_test PRIVATE Threads::Threads)
+            if(BUILD_TESTING)
+                foreach(count IN ITEMS 1 4)
+                    add_test(NAME linux_host_${count} COMMAND tf_linux_host_test)
+                    set_tests_properties(linux_host_${count} PROPERTIES
+                        ENVIRONMENT "TF_RASTER_THREADS=${count}" TIMEOUT 30)
+                endforeach()
+            endif()
+        endif()
         add_library(tf_host_compile OBJECT runtime/core/host.cpp)
         target_compile_features(tf_host_compile PRIVATE cxx_std_17)
         target_compile_definitions(tf_host_compile PRIVATE PSP_TRACE)

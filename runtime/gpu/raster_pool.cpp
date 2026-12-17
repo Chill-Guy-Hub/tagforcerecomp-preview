@@ -1,5 +1,13 @@
 #include "raster_pool.h"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <system_error>
+#include <vector>
+#endif
 #include <atomic>
 #include <stdint.h>
 #include <stdlib.h>
@@ -32,6 +40,7 @@ static void run_bands(uint32_t gen) {
         g_done.fetch_add(1, std::memory_order_release);
     }
 }
+#ifdef _WIN32
 static DWORD WINAPI worker(LPVOID) {
     uint32_t seen = 0;
     for (;;) {
@@ -57,6 +66,51 @@ static void init() {
     g_nthreads = n;
     for (int i = 1; i < n; i++) if (HANDLE h = CreateThread(nullptr, 0, worker, nullptr, 0, nullptr)) CloseHandle(h); else g_nthreads = i;
 }
+#else
+// One producer publishes a generation at a time. The ticket CAS above
+// prevents a delayed worker from claiming a band in a later generation.
+namespace {
+struct Workers {
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::vector<std::thread> threads;
+    bool stopping = false;
+
+    void loop() {
+        uint32_t seen = 0;
+        for (;;) {
+            std::unique_lock<std::mutex> lock(mutex);
+            changed.wait(lock, [&] { return stopping || g_gen.load() != seen; });
+            if (stopping) return;
+            seen = g_gen.load();
+            lock.unlock();
+            run_bands(seen);
+        }
+    }
+    ~Workers() {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            stopping = true;
+        }
+        changed.notify_all();
+        for (auto& thread : threads) thread.join();
+    }
+};
+Workers workers;
+}
+static void init() {
+    g_init = true;
+    int count = static_cast<int>(std::thread::hardware_concurrency());
+    if (count > 8) count = 8;
+    if (const char* value = getenv("TF_RASTER_THREADS")) count = atoi(value);
+    if (count > 256) count = 256;
+    for (int i = 1; i < count; ++i) {
+        try { workers.threads.emplace_back(&Workers::loop, &workers); }
+        catch (const std::system_error&) { break; }
+        ++g_nthreads;
+    }
+}
+#endif
 int raster_threads(void) { if (!g_init) init(); return g_nthreads; }
 void raster_parallel(int y0, int y1, raster_fn fn, void *ctx) {
     static uint32_t gen = 0;
@@ -69,8 +123,16 @@ void raster_parallel(int y0, int y1, raster_fn fn, void *ctx) {
     g_fn = fn; g_ctx = ctx; g_y0 = y0; g_y1 = y1; g_bh = bh; g_done.store(0, std::memory_order_relaxed);
     gen++; g_calls.fetch_add(1, std::memory_order_relaxed); unsigned long long tw0 = __rdtsc();
     g_ticket.store(pack(gen, (uint32_t)nb, 0), std::memory_order_release);
+#ifdef _WIN32
     g_gen.store(gen, std::memory_order_release);
     WakeByAddressAll(&g_gen);
+#else
+    {
+        std::lock_guard<std::mutex> lock(workers.mutex);
+        g_gen.store(gen, std::memory_order_release);
+    }
+    workers.changed.notify_all();
+#endif
     run_bands(gen);                                            /* a thread do jogo tambem rasteriza */
     while (g_done.load(std::memory_order_acquire) < nb) _mm_pause();
     g_wall.fetch_add(__rdtsc() - tw0, std::memory_order_relaxed);

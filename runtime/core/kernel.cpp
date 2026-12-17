@@ -1,7 +1,12 @@
 /* Kernel do PSP em HLE: memoria, threads cooperativas (corrotinas do host, coro.h), semaforos, event flags, tempo virtual. */
 #include "hle.h"
 #include "coro.h"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <ctime>
+#include <chrono>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <deque>
@@ -315,6 +320,7 @@ HLE(sceKernelGetSystemTimeWide) { time_poll(1, false); RET64(g_now); }
 HLE(sceRtcGetCurrentTick) { time_poll(1, false); wr64(ARG(0), g_now + 62135596800ull * 1000000ull); RET(0); }
 
 /* ScePspDateTime: u16 year, month, day, hour, minute, second + u32 microsecond (16 bytes). The deck-save screen reads the clock. */
+#ifdef _WIN32
 static void put_datetime(uint32_t p, const SYSTEMTIME &st) {
     uint16_t *d = (uint16_t *)mem_ptr(p);
     d[0] = st.wYear; d[1] = st.wMonth; d[2] = st.wDay; d[3] = st.wHour; d[4] = st.wMinute; d[5] = st.wSecond;
@@ -322,6 +328,23 @@ static void put_datetime(uint32_t p, const SYSTEMTIME &st) {
 }
 HLE(sceRtcGetCurrentClockLocalTime) { SYSTEMTIME st; GetLocalTime(&st); put_datetime(ARG(0), st); RET(0); }
 HLE(sceRtcGetCurrentClock) { SYSTEMTIME st; GetSystemTime(&st); put_datetime(ARG(0), st); RET(0); }
+#else
+static void put_host_datetime(uint32_t p, bool local) {
+    using namespace std::chrono;
+    const auto now = system_clock::now();
+    const auto whole = floor<seconds>(now);
+    const auto time = system_clock::to_time_t(whole);
+    std::tm fields{};
+    if (local) localtime_r(&time, &fields);
+    else gmtime_r(&time, &fields);
+    auto* d = static_cast<uint16_t*>(static_cast<void*>(mem_ptr(p)));
+    d[0] = fields.tm_year + 1900; d[1] = fields.tm_mon + 1; d[2] = fields.tm_mday;
+    d[3] = fields.tm_hour; d[4] = fields.tm_min; d[5] = fields.tm_sec;
+    wr32(p + 12, uint32_t(duration_cast<milliseconds>(now - whole).count()) * 1000);
+}
+HLE(sceRtcGetCurrentClockLocalTime) { put_host_datetime(ARG(0), true); RET(0); }
+HLE(sceRtcGetCurrentClock) { put_host_datetime(ARG(0), false); RET(0); }
+#endif
 
 HLE(sceKernelCreateSema) { uint32_t u = new_uid(); g_sema[u] = Sema{(int)ARG(2), (int)ARG(3), {}}; RET(u); }
 #define KERR_WAIT_DELETE 0x800201b5u   /* o objeto esperado foi apagado */

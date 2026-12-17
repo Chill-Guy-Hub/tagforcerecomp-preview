@@ -1,3 +1,4 @@
+#include "platform_file.h"
 /* HLE: audio (sceAudio, sceSasCore, sceAtrac3plus). Saida real via runtime/audio/audio_out.cpp; SAS decodifica VAG (ADPCM) de
  * verdade; ATRAC via FFmpeg (ffmpeg_dec.cpp; sem as DLLs, silencio com a temporizacao certa). */
 #include "hle.h"
@@ -197,7 +198,7 @@ static const std::vector<int16_t> *bgm_override(void) {
     if (g_bgm_path.empty()) return nullptr;
     if (!g_bgm_loaded) {
         g_bgm_loaded = true; g_bgm_pcm.clear();
-        FILE *f = _wfopen(g_bgm_path.c_str(), L"rb"); if (!f) { fprintf(stderr, "[bgm] nao abriu o WAV\n"); return nullptr; }
+        FILE *f = tf::platform::open_read(g_bgm_path); if (!f) { fprintf(stderr, "[bgm] nao abriu o WAV\n"); return nullptr; }
         std::vector<uint8_t> b; fseek(f, 0, SEEK_END); b.resize((size_t)ftell(f)); fseek(f, 0, SEEK_SET);
         if (fread(b.data(), 1, b.size(), f) != b.size()) b.clear();
         fclose(f);

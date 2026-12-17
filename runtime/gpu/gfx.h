@@ -1,7 +1,9 @@
 /* Opcoes graficas da imagem final (menu Graficos): filtro de escala, proporcao e escala inteira. Gravadas em
  * tagforce_recomp.ini ([graficos]) ao lado do .exe. */
 #pragma once
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <stdint.h>
 enum { GFX_FILTER_NEAREST = 0, GFX_FILTER_SHARP = 1, GFX_FILTER_BILINEAR = 2 };
 enum { GFX_ASPECT_ORIGINAL = 0, GFX_ASPECT_STRETCH = 1, GFX_ASPECT_4_3 = 2 };
@@ -15,7 +17,9 @@ void gfx_keep_saved_renderer(int r);   /* r >= 0: gfx_save writes r as the rende
 enum { GFX_WIN_WINDOWED = 0, GFX_WIN_BORDERLESS = 1, GFX_WIN_EXCLUSIVE = 2 };
 int gfx_ini_window_mode(void); void gfx_ini_set_window_mode(int m);   /* modo de janela salvo (tela=0/1/2); 1 = tela cheia sem bordas (o "tela=1" antigo) */
 /* pinta a imagem sw x sh (0x00RRGGBB) na area cw x ch do dc, com as opcoes atuais */
+#ifdef _WIN32
 void gfx_paint(HDC dc, const uint32_t *pix, int sw, int sh, int cw, int ch);   /* pix = imagem sw x sh */
+#endif
 void gfx_dest_rect(int cw, int ch, int *ox, int *oy, int *ow, int *oh);   /* onde a imagem aparece dentro da area do cliente */
 bool gfx_raw_psp();   /* true = no texture package on (Original): plain PSP picture */
 int gfx_texscale();   /* texture upscaling in effect (1 when gfx_raw_psp) */
