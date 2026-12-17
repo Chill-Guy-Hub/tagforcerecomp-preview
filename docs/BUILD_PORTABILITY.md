@@ -99,3 +99,26 @@ Windows, Linux and macOS, and a Windows runtime compile using UCRT64. A green
 tooling job is not a native application build. No installation, runtime
 replay or package assembly is part of this workflow. The original source
 build remains available during the transition.
+
+## Native platform services
+
+The runtime path helpers and FFmpeg library discovery now use host-specific
+implementations for Windows, Linux and macOS. Run their native tests on a host
+with a C++17 compiler using:
+
+```sh
+cmake --preset platform-checks
+cmake --build --preset platform-checks
+ctest --preset platform-checks
+```
+
+The fixture exercises actual dynamic library loading and exported symbols,
+UTF-8 paths, executable directory discovery, and the configuration override.
+Windows runtime builds also enable these tests; Windows cross builds do not
+execute target-native tests on the build host.
+
+This is a runtime dependency migration, not an ELF or WebAssembly application
+build. Win32 display, audio output, coroutine scheduling, other library
+loaders and runtime compilation remain separate portability work. Browser
+WebAssembly additionally requires a strategy for static or side-module
+libraries and executable-directory semantics.

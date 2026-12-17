@@ -4,7 +4,10 @@
  * tipos; as funcoes vem de GetProcAddress, entao o .exe nao depende das DLLs para abrir. */
 #include <mutex>
 #include <thread>
+#ifdef _WIN32
 #include <windows.h>
+#endif
+#include "platform_library.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -39,24 +42,37 @@ static bool load_ffmpeg_now(void);
  * ffmpeg_preload as carrega numa thread logo no inicio; quem precisar antes espera so o que falta (trava). */
 static std::mutex g_ffmu;
 static bool load_ffmpeg(void) { std::lock_guard<std::mutex> lk(g_ffmu); return load_ffmpeg_now(); }
-void ffmpeg_preload(void) { std::thread([] { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); load_ffmpeg(); }).detach(); }
+void ffmpeg_preload(void) {
+    std::thread([] {
+#ifdef _WIN32
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+        load_ffmpeg();
+    }).detach();
+}
 static bool load_ffmpeg_now(void) {
     static int state = 0;   /* 0 = nao tentou, 1 = ok, -1 = indisponivel */
     if (state) return state > 0;
     state = -1;
     if (getenv("NO_ATRAC")) return false;
-    char cname[32], uname[32];
-    snprintf(cname, sizeof cname, "avcodec-%d.dll", LIBAVCODEC_VERSION_MAJOR);
-    snprintf(uname, sizeof uname, "avutil-%d.dll", LIBAVUTIL_VERSION_MAJOR);
-    HMODULE c = LoadLibraryA(cname), u = c ? LoadLibraryA(uname) : nullptr;
-    if (!c) {   /* fallback: DLLs do MSYS2 (as dependencias sao procuradas na pasta da propria DLL) */
-        std::string dir = "C:/msys64/ucrt64/bin/";
-        c = LoadLibraryExA((dir + cname).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-        u = c ? LoadLibraryExA((dir + uname).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH) : nullptr;
+    using tf::platform::Library;
+    using tf::platform::versioned_library_name;
+    const auto cname = versioned_library_name("avcodec", LIBAVCODEC_VERSION_MAJOR);
+    const auto uname = versioned_library_name("avutil", LIBAVUTIL_VERSION_MAJOR);
+    Library c, u;
+    if (c.open(cname)) u.open(uname);
+#ifdef _WIN32
+    if (!c || !u) {
+        const std::filesystem::path dir = "C:/msys64/ucrt64/bin";
+        c.close(); u.close();
+        if (c.open(dir / cname, true)) u.open(dir / uname, true);
     }
-    if (!c || !u) { fprintf(stderr, "[atrac] %s nao encontrado: musica, vozes e efeitos ATRAC ficam em silencio\n", cname); return false; }
-    auto get = [](HMODULE m, auto &field, const char *name) {
-        FARPROC p = GetProcAddress(m, name); memcpy(&field, &p, sizeof p);
+#endif
+    if (!c || !u) { fprintf(stderr, "[atrac] %s nao encontrado: musica, vozes e efeitos ATRAC ficam em silencio\n", cname.c_str()); return false; }
+    auto get = [](const Library& m, auto &field, const char *name) {
+        void* p = m.symbol(name);
+        static_assert(sizeof field == sizeof p, "unsupported host function pointer size");
+        memcpy(&field, &p, sizeof p);
         if (!p) fprintf(stderr, "[atrac] falta %s\n", name);
         return p != nullptr;
     };
@@ -67,9 +83,10 @@ static bool load_ffmpeg_now(void) {
     LD(u, frame_alloc, "av_frame_alloc") LD(u, frame_free, "av_frame_free") LD(u, mallocz, "av_mallocz")
     LD(u, ch_layout_default, "av_channel_layout_default")
 #undef LD
-    { FARPROC p = GetProcAddress(u, "av_free"); memcpy(&F.avfree, &p, sizeof p); }
+    (void)get(u, F.avfree, "av_free");
+    c.keep_loaded(); u.keep_loaded();
     state = 1;
-    fprintf(stderr, "[atrac] decodificador FFmpeg carregado (%s)\n", cname);
+    fprintf(stderr, "[atrac] decodificador FFmpeg carregado (%s)\n", cname.c_str());
     return true;
 }
 

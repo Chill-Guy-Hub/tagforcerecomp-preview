@@ -24,7 +24,8 @@
         "TF_BUILD_WINDOWS_RUNTIME": "ON",
         "BUILD_TESTING": "ON",
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -g"
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -g",
+        "TF_BUILD_PLATFORM_TESTS": "ON"
       }
     },
     {
@@ -40,7 +41,18 @@
       "name": "windows-cross",
       "inherits": "windows-base",
       "binaryDir": "${sourceDir}/build/windows-cross",
-      "toolchainFile": "${sourceDir}/cmake/toolchains/mingw-x86_64.cmake"
+      "toolchainFile": "${sourceDir}/cmake/toolchains/mingw-x86_64.cmake",
+      "cacheVariables": {
+        "TF_BUILD_PLATFORM_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "platform-checks",
+      "inherits": "host-checks",
+      "binaryDir": "${sourceDir}/build/platform-checks",
+      "cacheVariables": {
+        "TF_BUILD_PLATFORM_TESTS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -55,6 +67,10 @@
     {
       "name": "windows-cross",
       "configurePreset": "windows-cross"
+    },
+    {
+      "name": "platform-checks",
+      "configurePreset": "platform-checks"
     }
   ],
   "testPresets": [
@@ -81,6 +97,16 @@
     {
       "name": "windows-cross",
       "configurePreset": "windows-cross",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "platform-checks",
+      "configurePreset": "platform-checks",
       "output": {
         "outputOnFailure": true
       },

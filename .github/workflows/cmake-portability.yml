@@ -39,6 +39,13 @@ jobs:
         if: runner.os != 'Windows'
         run: ./build.sh checks
 
+      - name: Compile and test native platform services
+        if: runner.os != 'Windows'
+        run: |
+          cmake --preset platform-checks
+          cmake --build --preset platform-checks
+          ctest --preset platform-checks
+
   windows-runtime:
     runs-on: windows-latest
     defaults:
