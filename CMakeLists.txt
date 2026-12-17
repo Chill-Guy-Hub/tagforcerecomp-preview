@@ -8,6 +8,9 @@ include(CTest)
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 
 if(BUILD_TESTING)
+    add_test(NAME build_driver
+        COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+            -s "${PROJECT_SOURCE_DIR}/tools/build" -p test_build_driver.py)
     add_test(NAME shader_generator
         COMMAND "${Python3_EXECUTABLE}" -m unittest discover
             -s "${PROJECT_SOURCE_DIR}/tools/build" -p test_spv2h.py)

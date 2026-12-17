@@ -5,6 +5,34 @@ scripts remain the supported route to a playable package. This change only
 builds the existing Windows runtime or runs portable tooling checks. It does
 not provide a native Linux or macOS runtime.
 
+## Simple build entry points
+
+Run the command that matches your current host. The argument selects the
+output target, independently of the host:
+
+| Target | Windows command | Linux/macOS command | Status |
+| --- | --- | --- | --- |
+| Windows executable | `build.bat exe` | `./build.sh exe` | Implemented (cross compiler required outside Windows) |
+| Linux ELF | `build.bat elf` | `./build.sh elf` | Not yet ported |
+| WebAssembly | `build.bat wasm` | `./build.sh wasm` | Not yet ported |
+| macOS Mach-O | `build.bat macho` | `./build.sh macho` | Not yet ported |
+| Local native executable | `build.bat native` | `./build.sh native` | Windows for now |
+| Tooling checks | `build.bat checks` | `./build.sh checks` | Portable |
+
+Omitting the target selects `native`. The two wrappers share one Python
+driver, which selects a CMake preset. Unsupported targets exit with an
+explicit error; they never create fake executables or silently select another
+format. Use `--help` for options, `-j 4` to limit parallel jobs, and
+`--configure-only` to configure without compiling.
+
+On Windows the batch wrapper uses Python 3 from PATH or the conventional
+MSYS2 UCRT64 installation. Set `TF_MSYS2_ROOT` to your MSYS2 installation if
+it lives elsewhere. No Bash shell is required for the batch entry point.
+
+The legacy `tools/build.sh` remains available for the supported package build.
+The root scripts only build the executable (or run tooling checks), not a
+complete release package.
+
 ## Tooling checks on any host
 
 Requirements: CMake 3.21+, Ninja, Python 3.8+.

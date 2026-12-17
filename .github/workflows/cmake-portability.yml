@@ -3,8 +3,11 @@ on:
   push:
     branches:
       - syruskyury-cmake-portability
+      - syruskyury-build-frontends
   pull_request:
     paths:
+      - build.sh
+      - build.bat
       - CMakeLists.txt
       - CMakePresets.json
       - 'cmake/**'
@@ -29,12 +32,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Configure portable tooling
-        run: cmake --preset host-checks
-      - name: Build tooling target
-        run: cmake --build --preset host-checks
-      - name: Test shader generator
-        run: ctest --preset host-checks
+      - name: Portable tooling through batch entry point
+        if: runner.os == 'Windows'
+        run: .\\build.bat checks
+      - name: Portable tooling through shell entry point
+        if: runner.os != 'Windows'
+        run: ./build.sh checks
 
   windows-runtime:
     runs-on: windows-latest
@@ -56,9 +59,5 @@ jobs:
             mingw-w64-ucrt-x86_64-ffmpeg
             mingw-w64-ucrt-x86_64-shaderc
             mingw-w64-ucrt-x86_64-vulkan-headers
-      - name: Configure
-        run: cmake --preset windows-ucrt
-      - name: Build Windows runtime
-        run: cmake --build --preset windows-ucrt --parallel 2
-      - name: Test build tooling
-        run: ctest --preset windows-ucrt
+      - name: Build Windows runtime through shared driver
+        run: python tools/build/build.py exe -j 2 --test
