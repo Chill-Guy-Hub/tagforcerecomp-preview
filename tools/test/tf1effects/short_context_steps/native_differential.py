@@ -19,6 +19,8 @@ p.add_argument("--prx", required=True)
 p.add_argument("--library", required=True)
 p.add_argument("--cases", type=int, default=4096)
 a = p.parse_args()
+if a.cases <= 0:
+    p.error("--cases must be positive")
 ROOTS = [
     (0xCA7A4, 88),
     (0x1BA40, 92),
@@ -117,6 +119,9 @@ for root, size in ROOTS:
             if root == 0xAE9C4:
                 assert len(o.trace) == 3
         print(
-            hex(root), hex(base), a.cases, "short context comparisons PASS", flush=True
+            hex(root), hex(base), a.cases, "short context comparisons completed; coverage pending", flush=True
         )
     o.require_coverage()
+    print(hex(root), "required root coverage PASS", flush=True)
+
+print("SUITE PASS: all roots passed comparisons and required coverage", flush=True)
