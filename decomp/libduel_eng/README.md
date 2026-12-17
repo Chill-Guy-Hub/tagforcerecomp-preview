@@ -198,10 +198,63 @@ caller-contract tests. Contracts, ABI details and reproduction commands are in
 [context selection gates](../../docs/tf1effects/CONTEXT_SELECTION_QUERY_GATES.md),
 [selection threshold gates](../../docs/tf1effects/SELECTION_THRESHOLD_QUERY_GATES.md)
 and [five-zone scans](../../docs/tf1effects/ZONE_SCAN_QUERY_GATES.md).
-These tests establish the documented bounded contracts. Actual in-game
-execution coverage remains unverified for this batch. Registrations without
+These tests establish the documented bounded contracts. The batch summary records two later in-game execution hits;
+most batch entrypoints still have no observed gameplay coverage. Registrations without
 purity/regions are skipped by the engine's differential verifier. Recorded
 compatibility replays and matching captures do not establish that every new
 callback was reached. The module remains incomplete.
 
 The [batch validation summary](../../docs/tf1effects/ENGINE_KNOWLEDGE_BATCH_02.md) separates exact host/native case counts, real dependency modes, compatibility build/replay scope and remaining game coverage.
+
+The [deferred-envelope callers](../../docs/tf1effects/DEFERRED_ENVELOPES.md)
+preserve native provider/submission boundaries and document their bounded
+original-MIPS tests separately from queue completion and runtime coverage.
+The [native byte forwarders and argument publisher](../../docs/tf1effects/NATIVE_BYTE_FORWARDERS.md)
+retain tail-call and indirect-call ABI behavior without assigning event meanings
+to opaque published words.
+The [resolver setup flags and counters](../../docs/tf1effects/RESOLVER_SETUP_COUNTERS.md)
+retain repeated classification calls, mutable context reads, native key updates
+and the original residual result contract.
+The [native action-queue pump](../../docs/tf1effects/NATIVE_ACTION_QUEUE_PUMP.md)
+retains queue compaction, mutable stage fallthrough and native dispatch ownership.
+The [physical-key locator](../../docs/tf1effects/PHYSICAL_KEY_LOCATOR.md)
+retains field/off-field/Hand/snapshot precedence, zero-ID distinctions and native
+coordinate/register results. Its no-write leaf is eligible for r2 verification.
+The [native summon-action constructor](../../docs/tf1effects/NATIVE_SUMMON_CONSTRUCTOR.md)
+preserves guest record widths/order, source aliases, physical-key lookup and
+submission ownership without inferring summon-method provenance.
+The [source-frame admission gate](../../docs/tf1effects/SOURCE_FRAME_ADMISSION.md)
+retains repeated category queries, exact numeric exception sets and the full
+nine-bit physical signature, including native raw position reads.
+The [field-face toggle consumer](../../docs/tf1effects/FIELD_FACE_TOGGLE_CONSUMER.md)
+preserves four independent phases, notification waits, cover cleanup and raw
+visibility/serial writes, including mutable guest stack locals.
+The [command29 source reorder consumer](../../docs/tf1effects/SOURCE_REORDER_CONSUMER.md)
+preserves counted-source rotation, full-key Hand lookup, notification waits and
+the nine-bit reference/metadata ring without inferring an effect operation.
+The [context-side mask](../../docs/tf1effects/CONTEXT_SIDE_MASK.md) preserves live
+target decoding and the complete literal ID override families, including native
+scratch-register results, without treating this mask as physical identity.
+The [pending-notification eligibility helper](../../docs/tf1effects/NOTIFICATION_ELIGIBILITY.md)
+retains ordered skip/terminal decisions, independent ID sets and native predicate
+boundaries. Its original internal table labels remain generated.
+The [native action dispatcher](../../docs/tf1effects/NATIVE_ACTION_DISPATCH.md)
+retains all103 consumer routes, low12-bit decoding and native result/flag ownership.
+The [sixteen-swap vanilla checkpoint](../../docs/tf1effects/BATCH03_RUNTIME_CHECKPOINT.md)
+records actual reach and verification limits separately from unit/native-graph tests.
+The [deferred-command receive/dispatch helper](../../docs/tf1effects/DEFERRED_COMMAND_DISPATCH.md)
+retains all32 command contracts, preparation-before-admission effects and
+count-derived completion copies, including native polling/error paths.
+
+Ten [command producers](../../docs/tf1effects/COMMAND_PRODUCERS.md) preserve the
+original queue protocol25/2A/30/36/37/38/52 packing, predicate order, signed
+bounds and local slot-bit mutation. Their whole native contracts are documented
+per entry; protocol numbers carry no speculative gameplay interpretation.
+
+Six further [queue protocol steps](../../docs/tf1effects/QUEUE_PROTOCOL_STEPS.md)
+cover protocol5A phase reentry, paired ordinal queries, two protocol3F packet
+forms, protocol3B gating and its unknown0C halfword reader. Each real root has
+a separate contract; unreachable physical words and bounded provider limits
+are explicit.
+
+Ten [related callback gates](../../docs/tf1effects/RELATED_CALLBACK_GATES.md) cover metadata property lookup, paired owner-record requests, preparation flag lifetime, serial-query completion, signed LP arithmetic and coordinate forwarding. Their native ABI and independent test scopes are documented per root.
