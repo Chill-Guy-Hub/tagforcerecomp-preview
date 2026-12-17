@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.21)
 project(TagForceRecomp LANGUAGES NONE)
 
+# Runtime and native tests share C++17, including on compilers whose default
+# is C++20 (where filesystem::path::u8string returns std::u8string).
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 # The portable configuration deliberately does not enable a native runtime.
 # Until the Win32 backend is ported, only a Windows-target compiler builds it.
 option(TF_BUILD_WINDOWS_RUNTIME "Build the existing Windows runtime executable" OFF)
