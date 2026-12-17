@@ -58,3 +58,84 @@ Upstream US/EU crosswalk is a reference only: EXACT_LAYOUT is not a verified byt
 - [Effect admission and context scheduler](CONTEXT_SCHEDULER.md)
 - [Physical descriptors and Deck storage](DECK_STORAGE.md)
 - [Field, Graveyard, banished and Hand storage](ZONE_STORAGE.md)
+
+## Published contribution documentation (December 2026)
+
+The following index groups existing documentation by its introducing pull
+request. Links refer to files in this checkout; review and merge status below
+is a snapshot verified on 17 December 2026. A merged pull request does not,
+by itself, establish full runtime coverage. Consult the individual reports
+for their test scope, execution environment, and limitations.
+
+### [PR #228](https://github.com/SLADJANDROO/tagforcerecomp-preview/pull/228) — merged
+
+Merge revision: `59f242f`.
+
+- [Context actions](CONTEXT_ACTIONS.md)
+
+### [PR #237](https://github.com/SLADJANDROO/tagforcerecomp-preview/pull/237) — merged
+
+Merge revision: `69e8f82`.
+
+- [Context policy and candidate](CONTEXT_POLICY_AND_CANDIDATE.md)
+- [Early context predicates](EARLY_CONTEXT_PREDICATES.md)
+- [Effect entry removal](EFFECT_ENTRY_REMOVAL.md)
+- [Field 4172 requests](FIELD_4172_REQUESTS.md)
+- [Field candidate predicates](FIELD_CANDIDATE_PREDICATES.md)
+- [Field effect cleanup](FIELD_EFFECT_CLEANUP.md)
+- [Field effect list queries](FIELD_EFFECT_LIST_QUERIES.md)
+- [Field operand](FIELD_OPERAND.md)
+- [Selective effect removal](SELECTIVE_EFFECT_REMOVAL.md)
+- [Source field keys](SOURCE_FIELD_KEYS.md)
+- [Source state gates](SOURCE_STATE_GATES.md)
+
+### [PR #238](https://github.com/SLADJANDROO/tagforcerecomp-preview/pull/238) — merged
+
+Merge revision: `78b90c9`.
+
+- [Context selection query gates](CONTEXT_SELECTION_QUERY_GATES.md)
+- [Early context count gates](EARLY_CONTEXT_COUNT_GATES.md)
+- [Early context descriptor queries](EARLY_CONTEXT_DESCRIPTOR_QUERIES.md)
+- [Early context filter gates](EARLY_CONTEXT_FILTER_GATES.md)
+- [Early context life gates](EARLY_CONTEXT_LIFE_GATES.md)
+- [Early context query chains](EARLY_CONTEXT_QUERY_CHAINS.md)
+- [Engine knowledge batch 02](ENGINE_KNOWLEDGE_BATCH_02.md)
+- [Late owner query gates](LATE_OWNER_QUERY_GATES.md)
+- [Remaining leaf predicates](REMAINING_LEAF_PREDICATES.md)
+- [Selection threshold query gates](SELECTION_THRESHOLD_QUERY_GATES.md)
+- [Source zone query gates](SOURCE_ZONE_QUERY_GATES.md)
+- [Zone scan query gates](ZONE_SCAN_QUERY_GATES.md)
+
+### [PR #240](https://github.com/SLADJANDROO/tagforcerecomp-preview/pull/240) — merged
+
+Merge revision: `5442a5d`.
+
+- [Batch03 runtime checkpoint](BATCH03_RUNTIME_CHECKPOINT.md)
+- [Command producers](COMMAND_PRODUCERS.md)
+- [Compact callback gates](COMPACT_CALLBACK_GATES.md)
+- [Context side mask](CONTEXT_SIDE_MASK.md)
+- [Deferred command dispatch](DEFERRED_COMMAND_DISPATCH.md)
+- [Deferred envelopes](DEFERRED_ENVELOPES.md)
+- [Field face toggle consumer](FIELD_FACE_TOGGLE_CONSUMER.md)
+- [Native action dispatch](NATIVE_ACTION_DISPATCH.md)
+- [Native action queue pump](NATIVE_ACTION_QUEUE_PUMP.md)
+- [Native byte forwarders](NATIVE_BYTE_FORWARDERS.md)
+- [Native summon constructor](NATIVE_SUMMON_CONSTRUCTOR.md)
+- [Notification eligibility](NOTIFICATION_ELIGIBILITY.md)
+- [Phased banished return](PHASED_BANISHED_RETURN.md)
+- [Physical key locator](PHYSICAL_KEY_LOCATOR.md)
+- [Queue protocol steps](QUEUE_PROTOCOL_STEPS.md)
+- [Related callback gates](RELATED_CALLBACK_GATES.md)
+- [Resolver setup counters](RESOLVER_SETUP_COUNTERS.md)
+- [Source frame admission](SOURCE_FRAME_ADMISSION.md)
+- [Source reorder consumer](SOURCE_REORDER_CONSUMER.md)
+
+### [PR #241](https://github.com/SLADJANDROO/tagforcerecomp-preview/pull/241) — open draft
+
+- [Amount requests](AMOUNT_REQUESTS.md)
+- [Engine knowledge batch 04](ENGINE_KNOWLEDGE_BATCH_04.md)
+- [Short context steps](SHORT_CONTEXT_STEPS.md)
+
+PR #240 also updated the batch 02 summary listed under PR #238.
+This index does not add new functions, duplicate the private research archive,
+or assert that the documented tests have been rerun at the current revision.
