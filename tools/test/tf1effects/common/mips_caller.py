@@ -5,6 +5,11 @@ native_caller_driver.h. Fixtures supply readable/writable guest regions,
 controlled external boundaries and the exact native dependency bodies.
 """
 
+# This harness relies on assertions for validation and required execution calls.
+# Optimized Python strips both, so refuse that mode before loading dependencies.
+if not __debug__:
+    raise RuntimeError("Run differential tests without -O or PYTHONOPTIMIZE.")
+
 import ctypes as ct
 import hashlib
 import random
