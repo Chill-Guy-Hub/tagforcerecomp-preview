@@ -1,6 +1,6 @@
 /* Host coroutines for the PSP threads (they replaced the Windows fibers). Every PSP thread runs the recompiled C code on its own host stack; a state
  * save (savestate.cpp) has to copy those stacks and put them back at the SAME addresses, which fibers cannot do (the OS keeps their registers).
- * Here the stack is a plain VirtualAlloc block that never moves, and a switch is a few instructions that push the callee-saved registers on the
+ * Here the stack is a reserved host memory block that never moves, and a switch is a few instructions that push the callee-saved registers on the
  * stack being left and store its stack pointer: "the state of a switched-out coroutine" is just [sp, top) of its stack plus Coro::sp. */
 #pragma once
 #include <stdint.h>
@@ -8,7 +8,7 @@
 
 typedef void (*CoroFn)(void *);
 struct Coro {
-    uint8_t *base = nullptr;   /* start of the reserved block; the first page is a PAGE_NOACCESS guard (stack overflow = crash report, not silent corruption) */
+    uint8_t *base = nullptr;   /* start of the reserved block; the first page is an inaccessible guard (stack overflow = crash report, not silent corruption) */
     size_t size = 0;
     void *sp = nullptr;        /* saved stack pointer while the coroutine is switched out */
     bool committed = false;

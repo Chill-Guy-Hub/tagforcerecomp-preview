@@ -122,3 +122,18 @@ build. Win32 display, audio output, coroutine scheduling, other library
 loaders and runtime compilation remain separate portability work. Browser
 WebAssembly additionally requires a strategy for static or side-module
 libraries and executable-directory semantics.
+
+## Linux x86-64 host coroutine backend
+
+The existing host stack interface has a Linux x86-64 implementation using the
+System V ABI and reserved anonymous mappings with an inaccessible guard page.
+It preserves a suspended stack's virtual address across release/recommit.
+The Windows assembly backend remains in place. Native tests exercise switching,
+floating-point control, stack snapshots, protected guard memory, and zero-filled
+recommit. Run these with `platform-checks` on Linux x86-64; the Windows runtime
+preset also tests the original Windows backend on x86-64.
+
+This backend is not yet a complete Linux application port. Context snapshots
+are process-local and architecture/ABI-specific; cross-platform save-state
+compatibility is not provided. ARM64, macOS, browser WebAssembly, CET shadow
+stacks, and stack-aware sanitizer integration are outside this backend's scope.

@@ -1,3 +1,4 @@
+#ifdef _WIN32
 /* Host coroutines (coro.h). x86-64 Windows only.
  * A switched-out context, from the saved stack pointer upwards:
  *   [0x00] StackBase  [0x08] StackLimit  [0x10] DeallocationStack   (the TEB fields: the OS checks them when it dispatches an exception, e.g. the
@@ -112,3 +113,4 @@ bool coro_create(Coro &c, CoroFn fn, void *arg) {
     c.sp = f;
     return true;
 }
+#endif // _WIN32
