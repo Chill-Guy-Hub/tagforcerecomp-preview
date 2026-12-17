@@ -2,11 +2,16 @@
 #include "../common/swap.h"
 #include <array>
 namespace duel_eng {
-// Native aligned frame with ra in its final word and a contiguous saved
-// s0..sN range immediately below it. Other guest bytes remain untouched.
-template <unsigned SavedCount, unsigned FrameBytes = 16> class CallbackFrame {
+// Native aligned frame with a contiguous s0..sN range below the saved ra.
+// ReturnOffset defaults to the final word; some native frames keep locals above
+// the saved registers. Their explicit offset preserves that original layout.
+// Other guest bytes remain untouched.
+template <unsigned SavedCount, unsigned FrameBytes = 16,
+          unsigned ReturnOffset = FrameBytes - 4>
+class CallbackFrame {
   static_assert(FrameBytes % 16 == 0 && SavedCount <= 8);
-  static_assert((SavedCount + 1) * 4 <= FrameBytes);
+  static_assert(ReturnOffset % 4 == 0 && ReturnOffset >= SavedCount * 4);
+  static_assert(ReturnOffset + 4 <= FrameBytes);
   struct SavedRegisters {
     std::array<uint32_t, SavedCount + 1> values;
   };
@@ -14,7 +19,7 @@ template <unsigned SavedCount, unsigned FrameBytes = 16> class CallbackFrame {
   SwapCtx &x_;
   GuestStack frame_;
   uint32_t address() const {
-    return frame_.addr() + FrameBytes - 4 * (SavedCount + 1);
+    return frame_.addr() + ReturnOffset - 4 * SavedCount;
   }
 
 public:

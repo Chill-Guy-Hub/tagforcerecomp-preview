@@ -258,3 +258,7 @@ a separate contract; unreachable physical words and bounded provider limits
 are explicit.
 
 Ten [related callback gates](../../docs/tf1effects/RELATED_CALLBACK_GATES.md) cover metadata property lookup, paired owner-record requests, preparation flag lifetime, serial-query completion, signed LP arithmetic and coordinate forwarding. Their native ABI and independent test scopes are documented per root.
+
+The [protocol24/25 amount requests](../../docs/tf1effects/AMOUNT_REQUESTS.md) preserve ordered card gates, signed packet bounds, native delegation and notification payload stack residue. Their all-register original-instruction tests remain distinct from game runtime coverage.
+
+Eight [short context steps](../../docs/tf1effects/SHORT_CONTEXT_STEPS.md) preserve temporary guest-context construction, signed thresholds, physical-coordinate forwarding, fresh serial/owner reads and a mutable three-coordinate loop. Native provider contracts and gameplay coverage remain distinct.
