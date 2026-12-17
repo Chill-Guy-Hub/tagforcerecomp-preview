@@ -204,8 +204,9 @@ normally and with UBSan traps, without counting it as new functions.
 Completed results: 49,152 primary original-instruction comparisons pass across
 six roots/two bases, as do the same49,152 UBSan comparisons. All248 reachable
 root offsets execute; the four additional physical phase words are proven
-CFG-dead as listed above. A further49,152 comparisons pass using native
-helpers. Queue54/54, mirror26/26, finisher12/12, ordinal lookup25/25, ZoneF
+CFG-dead as listed above. The native-mode run passes49,152 comparisons:40,960 configure original
+helpers for five caller roots, while8,192 repeat the controlled leaf-root
+fixture. These are comparison cases, not native callee invocation counts. Queue54/54, mirror26/26, finisher12/12, ordinal lookup25/25, ZoneF
 lookup29/29 and the called original slot leaf48/48 offsets execute. Notification
 visits93/97: +168/+16C/+170/+174 are the fixed-code-inapplicable adjustment
 paths, not omitted caller instructions. The original slot leaf is also tested

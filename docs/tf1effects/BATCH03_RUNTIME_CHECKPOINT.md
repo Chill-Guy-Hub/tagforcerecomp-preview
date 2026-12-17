@@ -116,3 +116,7 @@ The final mirror build and source-specific official static check pass, finding
 sessao_20261217_002423` still stops at missing `C:\msys64` and is not reported
 as passing. [Whole queue-step tests](QUEUE_PROTOCOL_STEPS.md) are separate
 evidence; this partial Story duel does not prove complete-duel equivalence.
+
+## Forty-three-swap checkpoint
+
+Session `sessao_20261217_111319` on the updated upstream merge completes145 ordinary commands at the previous frames, with14 byte-identical BMP captures and normal quit at7564. Original saves remain unchanged. The same seven functions are reached. The ten compact gates remain unreached. Their180 root instruction offsets pass independent original-MIPS tests. The official Windows session gate still stops at missing MSYS2. Detailed contracts and test scope are in [COMPACT_CALLBACK_GATES.md](COMPACT_CALLBACK_GATES.md).
