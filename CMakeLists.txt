@@ -37,6 +37,21 @@ if(TF_BUILD_PLATFORM_TESTS)
             add_test(NAME host_coroutines COMMAND tf_coro_test)
         endif()
     endif()
+    # Compile the actual host translation unit natively, independent of the
+    # still Windows-only application link.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_library(tf_host_compile OBJECT runtime/core/host.cpp)
+        target_compile_features(tf_host_compile PRIVATE cxx_std_17)
+        target_compile_definitions(tf_host_compile PRIVATE PSP_TRACE)
+        target_include_directories(tf_host_compile PRIVATE runtime/core runtime/hle runtime/mods)
+    endif()
+    add_executable(tf_memory_test
+        tools/build/test_platform_memory.cpp runtime/core/platform_memory.cpp)
+    target_compile_features(tf_memory_test PRIVATE cxx_std_17)
+    target_include_directories(tf_memory_test PRIVATE runtime/core)
+    if(BUILD_TESTING)
+        add_test(NAME host_virtual_memory COMMAND tf_memory_test)
+    endif()
     if(BUILD_TESTING)
         add_test(NAME platform_services
             COMMAND tf_platform_test "$<TARGET_FILE:tf_platform_fixture>")

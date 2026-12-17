@@ -137,3 +137,17 @@ This backend is not yet a complete Linux application port. Context snapshots
 are process-local and architecture/ABI-specific; cross-platform save-state
 compatibility is not provided. ARM64, macOS, browser WebAssembly, CET shadow
 stacks, and stack-aware sanitizer integration are outside this backend's scope.
+
+## Host virtual memory service
+
+The host allocation site now uses a shared virtual memory reservation service
+on Windows and POSIX hosts. Its bounds, page commit/decommit, access protection,
+zero-fill and stable address guarantees have native test coverage. The existing
+runtime memory ranges are unchanged. The diagnostic timer uses C++17's steady
+clock rather than Win32 performance counters. Linux platform checks also
+compile the actual host translation unit without linking the application. Linux and macOS have no equivalent crash
+reporting handler yet; Windows retains its existing exception reporting.
+
+This service is not available in WebAssembly, whose linear memory does not
+provide the same page reservation/protection contract. The native application
+link and gameplay execution are still outside the scope of these tests.

@@ -1,14 +1,19 @@
 /* Host: memoria virtual, despacho de chamadas por endereco, modulos carregados e ligacao dos imports. */
 #include "hle.h"
+#include "platform_memory.h"
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <map>
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <chrono>
 
 uint8_t *g_mem;
+static tf::platform::VirtualMemory g_host_memory;
 extern "C" { uint32_t g_trace[1024]; uint32_t g_trace_i; uint32_t g_watch, g_watch_val; }
 static bool g_wlog_on; static FILE *g_wlog_f;
 extern "C" void tf_wlog(uint32_t a, uint32_t v, int sz) { if (g_wlog_on && g_wlog_f) { uint32_t r[3] = {a, v, (uint32_t)sz}; fwrite(r, 4, 3, g_wlog_f); } }
@@ -35,7 +40,15 @@ void audio_out_shutdown(void);
  * thread antes de ela gravar as ultimas linhas, e justamente a mensagem do erro (ex.: "[HLE] nao implementado") podia faltar em gen/logs.
  * ExitProcess, not exit(): exit() runs the static destructors, and a std::thread that is still joinable there (HD movie decoder, Vulkan pipeline
  * warm-up, launcher worker) calls std::terminate, turning a clean error exit into an abort. Same path as display.cpp quit_process. */
-[[noreturn]] void host_fatal(int code) { audio_out_shutdown(); fflush(nullptr); diag_flush(); ExitProcess((UINT)code); }
+[[noreturn]] void host_fatal(int code) {
+    audio_out_shutdown(); fflush(nullptr); diag_flush();
+#ifdef _WIN32
+    ExitProcess((UINT)code);
+#else
+    _Exit(code);
+#endif
+}
+#ifdef _WIN32
 static LONG WINAPI crash_handler(EXCEPTION_POINTERS *ep) {
     uint8_t *fa = (uint8_t *)ep->ExceptionRecord->ExceptionInformation[1];
     fprintf(stderr, "\n[CRASH] excecao 0x%08lx, acesso em %p (end PSP 0x%08llx)\n", ep->ExceptionRecord->ExceptionCode,
@@ -54,6 +67,7 @@ static LONG WINAPI crash_handler(EXCEPTION_POINTERS *ep) {
     diag_flush();   /* o relatorio acima precisa chegar ao log antes de o processo morrer */
     return EXCEPTION_EXECUTE_HANDLER;
 }
+#endif
 
 static CPU *g_main_cpu;
 static std::vector<const GenModule *> g_modules;             /* modulos carregados */
@@ -67,15 +81,17 @@ void hle_register(const char *name, HleFn fn) { registry()[name] = fn; }
 CPU *host_create(void) {
     CPU *c = (CPU *)calloc(1, sizeof(CPU));
     /* 1 GiB de espaco virtual; commit so do que o PSP tem (scratchpad, VRAM, RAM) */
-    g_mem = (uint8_t *)VirtualAlloc(NULL, 0x40000000u, MEM_RESERVE, PAGE_READWRITE);
-    if (!g_mem ||
-        !VirtualAlloc(g_mem + 0x00010000, 0x4000, MEM_COMMIT, PAGE_READWRITE) ||
-        !VirtualAlloc(g_mem + 0x04000000, 0x200000, MEM_COMMIT, PAGE_READWRITE) ||
-        !VirtualAlloc(g_mem + 0x08000000, 0x02000000, MEM_COMMIT, PAGE_READWRITE)) {
+    if (!g_host_memory.reserve(0x40000000u) ||
+        !g_host_memory.commit(0x00010000, 0x4000) ||
+        !g_host_memory.commit(0x04000000, 0x200000) ||
+        !g_host_memory.commit(0x08000000, 0x02000000)) {
         fprintf(stderr, "falha ao mapear memoria\n"); host_fatal(1);
     }
+    g_mem = g_host_memory.data();
     c->mem = g_mem; g_main_cpu = c; cpu_reset_vfpu(c);
+#ifdef _WIN32
     SetUnhandledExceptionFilter(crash_handler);
+#endif
     if (const char *w = getenv("WATCH_ADDR")) g_watch = (uint32_t)strtoul(w, nullptr, 16);
     { extern void hooks_dev_init(void); hooks_dev_init(); }
     return c;
@@ -140,12 +156,11 @@ void psp_call(CPU *c, uint32_t addr) {
         /* syscall que prende o jogo por tempo visivel (travadas que so acontecem jogando de verdade). Chamadas que bloqueiam
          * trocam de thread emulada e voltam quadros depois: so conta se nenhum quadro foi apresentado durante a chamada. */
         extern volatile uint64_t g_diag_frames;
-        uint64_t f0 = g_diag_frames; LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
+        uint64_t f0 = g_diag_frames; const auto t0 = std::chrono::steady_clock::now();
         b->second(c);
-        QueryPerformanceCounter(&t1);
+        const auto t1 = std::chrono::steady_clock::now();
         if (g_diag_frames == f0) {
-            static LARGE_INTEGER qf; if (!qf.QuadPart) QueryPerformanceFrequency(&qf);
-            double ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / qf.QuadPart;
+            const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
             static const double slow_ms = getenv("TF_SYSCALL_SLOW_MS") ? atof(getenv("TF_SYSCALL_SLOW_MS")) : 100.0;   /* diagnostico: baixe (ex.: 3) para achar o que prende o jogo num quadro pesado */
             if (ms > slow_ms) fprintf(stderr, "[perf] syscall lenta no quadro %llu: %s levou %.0f ms\n", (unsigned long long)f0, g_imports[addr].name, ms);
         }
