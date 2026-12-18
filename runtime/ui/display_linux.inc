@@ -88,15 +88,28 @@ bool linux_video_present(const uint32_t* rgb) {
     SDL_RenderPresent(renderer);
     return true;
 }
+#ifndef TF_LINUX_SOFTWARE
+uint64_t linux_vulkan_presents();
+#endif
 int linux_video_probe(bool require_vulkan) {
     g_gfx.renderer = require_vulkan ? GFX_RENDER_VULKAN : GFX_RENDER_SOFTWARE;
     if (!linux_video_open()) { fprintf(stderr, "%s\n", SDL_GetError()); return 1; }
     bool ok = !require_vulkan || vulkan_active;
+#ifndef TF_LINUX_SOFTWARE
+    const auto initial = linux_vulkan_presents();
+#endif
     for (unsigned i = 0; ok && i < 8; ++i) {
         SDL_PumpEvents();
         std::fill(pixels.begin(), pixels.end(), 0x112233u + i * 0x080808u);
         ok = linux_video_present(pixels.data()) && (!require_vulkan || vulkan_active);
     }
+#ifndef TF_LINUX_SOFTWARE
+    if (require_vulkan) {
+        const auto count = linux_vulkan_presents() - initial;
+        fprintf(stderr, "[display] Vulkan accepted %llu/8 frames\n", (unsigned long long)count);
+        ok = ok && count == 8;
+    }
+#endif
     fprintf(stderr, "[display] %s probe %s\n", require_vulkan ? "Vulkan" : "SDL", ok ? "passed" : "failed");
     linux_video_close();
     return ok ? 0 : 1;

@@ -132,6 +132,17 @@ if(TF_BUILD_LINUX_RUNTIME)
     file(GLOB sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/runtime/*/*.cpp")
     # Direct3D is Windows-only. SDL supplies Linux dialogs and window controls.
     list(FILTER sources EXCLUDE REGEX "/gpu_d3d11[.]cpp$")
+    option(TF_CHECK_D3D11_CROSS "Also compile the Windows D3D11 object with MinGW" OFF)
+    if(TF_CHECK_D3D11_CROSS)
+        find_program(TF_MINGW_CXX NAMES x86_64-w64-mingw32-g++-posix x86_64-w64-mingw32-g++ REQUIRED)
+        set(d3d_object "${CMAKE_CURRENT_BINARY_DIR}/d3d11.obj")
+        add_custom_command(OUTPUT "${d3d_object}"
+            COMMAND "${TF_MINGW_CXX}" -std=c++17 -Iruntime/core -Iruntime/gpu
+                -c runtime/gpu/gpu_d3d11.cpp -o "${d3d_object}"
+            DEPENDS runtime/gpu/gpu_d3d11.cpp runtime/gpu/gpu.h runtime/gpu/gfx.h runtime/core/util.h
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
+        add_custom_target(check_d3d11 ALL DEPENDS "${d3d_object}")
+    endif()
     option(TF_LINUX_VULKAN "Compile Vulkan presentation on Linux" ON)
     if(TF_LINUX_VULKAN)
         find_program(TF_GLSLC NAMES glslc REQUIRED)

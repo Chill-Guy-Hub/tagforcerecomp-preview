@@ -66,6 +66,11 @@ static GpuWindow g_hwnd;
 static HMODULE g_lib;
 #endif
 static VkInstance g_inst; static VkPhysicalDevice g_pd; static VkDevice g_dev; static VkQueue g_q, g_qpres; static uint32_t g_qf; static bool g_sepq;
+#ifdef __linux__
+// Only the SDL presentation thread reads and updates this counter.
+static uint64_t accepted_presents;
+uint64_t linux_vulkan_presents() { return accepted_presents; }
+#endif
 static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkFormat g_swapFmt; static VkExtent2D g_swapExt;
 static std::vector<VkImage> g_swapImg; static std::vector<VkImageView> g_swapView; static std::vector<VkSemaphore> g_renderDone;
 static VkPhysicalDeviceMemoryProperties g_mem; static char g_adapter[128] = "?"; static bool g_dbg, g_inited;
@@ -958,6 +963,9 @@ static void present_source(VkDescriptorSet srcSet, Img *srcImg, int sw, int sh) 
         if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) { if (r == VK_ERROR_OUT_OF_DATE_KHR) { destroy_swap(); if (!ensure_swap()) return; continue; } }
         break;
     }
+#ifdef __linux__
+    if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) ++accepted_presents;
+#endif
     if (g_dbg && r != VK_SUCCESS) { static int na; if (na++ < 20) fprintf(stderr, "[vulkan] acquire: %s\n", vkres(r)); }
     if (r < 0) return;
     VkCommandBuffer cb = cbuf();

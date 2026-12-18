@@ -245,3 +245,12 @@ common mixer fed by generated PCM. See the SDL2 public audio API documentation
 mixer integration without a physical audio device. Actual sound output,
 device hot-plug/recovery, macOS hardware behavior and browser audio are not
 yet verified. Native runtime linking remains separate work.
+
+## Check all runtime sources from Linux
+
+When a MinGW-w64 x86-64 C++ compiler is installed, run
+`./build.sh elf -j 4 --test -D TF_CHECK_D3D11_CROSS=ON -D TF_LINUX_VULKAN=ON`.
+This compiles 52 native Linux units and cross-compiles the remaining D3D11
+source into a separate Windows COFF object, `build/linux-elf/d3d11.obj`.
+Only the native objects enter the ELF. Turn the extra check off with
+`-D TF_CHECK_D3D11_CROSS=OFF`. The Windows build still links D3D11 normally.

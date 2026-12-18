@@ -66,9 +66,11 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev libfreetype-dev libgdk-pixbuf-2.0-dev libavcodec-dev libavutil-dev fonts-dejavu-core glslc libvulkan-dev mesa-vulkan-drivers xvfb xauth
+          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev libfreetype-dev libgdk-pixbuf-2.0-dev libavcodec-dev libavutil-dev fonts-dejavu-core glslc libvulkan-dev mesa-vulkan-drivers xvfb xauth g++-mingw-w64-x86-64-posix
       - name: Build and test Linux runtime
-        run: ./build.sh elf -j 2 --test
+        run: |
+          ./build.sh elf -j 2 --test -D TF_CHECK_D3D11_CROSS=ON
+          x86_64-w64-mingw32-objdump -f build/linux-elf/d3d11.obj | grep 'file format pe-x86-64'
       - name: Test Vulkan presentation on Mesa under Xvfb
         run: timeout 60s xvfb-run -a env SDL_VIDEODRIVER=x11 ./build/linux-elf/TagForceRecomp --test-vulkan
 
