@@ -140,6 +140,21 @@ if(TF_BUILD_LINUX_RUNTIME)
     add_executable(TagForceRecomp $<TARGET_OBJECTS:tf_linux_objects>)
     target_link_libraries(TagForceRecomp PRIVATE Threads::Threads PkgConfig::HOST_LIBS ${CMAKE_DL_LIBS})
     set_target_properties(TagForceRecomp PROPERTIES LINKER_LANGUAGE CXX)
+    # Stage only versioned host tools and headers. Never copy generated modules.
+    file(GLOB translator_inputs CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/tools/translator/*.py"
+        "${PROJECT_SOURCE_DIR}/tools/translator/*.tsv")
+    list(SORT translator_inputs)
+    set(translator_hashes "")
+    foreach(src IN LISTS translator_inputs)
+        get_filename_component(name "${src}" NAME)
+        configure_file("${src}" "${CMAKE_CURRENT_BINARY_DIR}/tools/translator/${name}" COPYONLY)
+        file(SHA256 "${src}" digest)
+        string(APPEND translator_hashes "${name}=${digest}\n")
+    endforeach()
+    string(SHA256 translator_version "${translator_hashes}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/tools/translator_version.txt" "${translator_version}\n")
+    configure_file(runtime/core/psp_rt.h "${CMAKE_CURRENT_BINARY_DIR}/include/psp_rt.h" COPYONLY)
     if(BUILD_TESTING)
         add_executable(tf_video_test tools/build/test_linux_video.cpp
             runtime/ui/display.cpp runtime/ui/input_generic.cpp runtime/ui/text_input.cpp

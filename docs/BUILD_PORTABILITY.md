@@ -20,10 +20,9 @@ build/linux-elf/TagForceRecomp --verify /path/to/your.iso /path/to/empty-directo
 The Linux CLI resolves relative paths against the working directory. Start
 with a new installation directory. The installer will reject nonempty ones.
 The native tests use synthetic data, SDL dummy video and a virtual joystick.
-Actual gameplay is unverified. The build does not package translator scripts,
-the TinyCC runtime, installed data or proprietary assets. To try --data,
-supply the compatible native TinyCC tree and translator files next to the
-executable as described below. The base registration unit is included.
+Actual gameplay is unverified. CMake stages the Python translator, TSV tables, a content-based version stamp
+and psp_rt.h next to the executable. To try --data, supply the compatible
+native TinyCC tree separately. Installed data and game assets are not packaged. The base registration unit is included.
 Optional decomp swap modules are excluded from this experimental preset.
 The Linux backend currently uses a terminal picker, software display and
 in-game text input. It lacks the full Windows launcher, hotkey, diagnostics

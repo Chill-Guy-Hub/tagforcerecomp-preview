@@ -7,6 +7,10 @@ import os
 
 
 def test_cli(exe):
+    for relative in ("tools/translator/build_modules.py", "tools/translator/modules.tsv",
+                     "tools/translator_version.txt", "include/psp_rt.h"):
+        if not (exe.parent / relative).is_file():
+            raise RuntimeError(f"missing staged runtime dependency {relative}")
     with tempfile.TemporaryDirectory(prefix="tf linux è ") as tmp:
         root = Path(tmp)
         image = root / "synthetic.iso"
