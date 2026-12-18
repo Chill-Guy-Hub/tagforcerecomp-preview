@@ -10,6 +10,11 @@ NIDS_HLE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.
 def load_nid_names():
     names = {}
     tsv = NIDS_TSV if os.path.exists(NIDS_TSV) else NIDS_HLE   # sem a tabela do Ghidra, vale a derivada dos HLEs do runtime (NID = SHA-1 do nome)
+    # A packaged translator has no runtime sources. Prefer its build-time
+    # table over stale (possibly empty) gen/ files from earlier releases.
+    bundled = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nids_hle.tsv")
+    if tsv == NIDS_HLE and os.path.isfile(bundled):
+        tsv = bundled
     if not os.path.exists(tsv):
         import gerar_nids; gerar_nids.main()
     for ln in open(tsv, encoding='utf-8'):

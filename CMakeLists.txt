@@ -184,6 +184,23 @@ if(TF_BUILD_LINUX_RUNTIME)
         file(SHA256 "${src}" digest)
         string(APPEND translator_hashes "${name}=${digest}\n")
     endforeach()
+    # Resolve HLE imports before packaging, while the implementation files
+    # are available. Table changes must invalidate previously translated C.
+    file(GLOB_RECURSE nid_sources CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/runtime/*.cpp"
+        "${PROJECT_SOURCE_DIR}/decomp/*.cpp"
+        "${PROJECT_SOURCE_DIR}/decomp/*.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${nid_sources})
+    set(nid_table "${CMAKE_CURRENT_BINARY_DIR}/tools/translator/nids_hle.tsv")
+    execute_process(COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tools/translator/gerar_nids.py" "${nid_table}"
+        COMMAND_ERROR_IS_FATAL ANY)
+    file(STRINGS "${nid_table}" sdk_entry REGEX "^7591C7DB.sceKernelSetCompiledSdkVersion$")
+    if(NOT sdk_entry)
+        message(FATAL_ERROR "Missing SDK version import in Linux HLE table")
+    endif()
+    file(SHA256 "${nid_table}" nid_digest)
+    string(APPEND translator_hashes "nids_hle.tsv=${nid_digest}\n")
     string(SHA256 translator_version "${translator_hashes}")
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/tools/translator_version.txt" "${translator_version}\n")
     configure_file(runtime/core/psp_rt.h "${CMAKE_CURRENT_BINARY_DIR}/include/psp_rt.h" COPYONLY)
