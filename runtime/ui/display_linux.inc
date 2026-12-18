@@ -9,6 +9,7 @@
 #include "pacing.h"
 #include "imgio.h"
 #include <SDL_render.h>
+#include <SDL_messagebox.h>
 #include "menu.h"
 #include <cstdio>
 #include <cstdlib>
@@ -38,6 +39,84 @@ inline bool toggle_key(int key, bool shift) {
 
 
 std::string title = "Tag Force Recomp";
+/* Unattended replay hooks, matching the Windows runtime's test variables:
+ * AUTO_PRESS_FILE=<session .inputs> or AUTO_PRESS="frame:hexmask,..." script the buttons,
+ * EXIT_FRAME=n quits at frame n and SNAP_FRAME="n,..." writes $SNAP_DIR/snap_<n>.bmp (default gen/)
+ * from the emulated framebuffer, without the overlay, regardless of fast-forward presentation skips. */
+struct ReplayHooks {
+    std::vector<std::pair<uint64_t, uint32_t>> script;
+    std::vector<uint64_t> snapshots;
+    size_t next = 0;
+    uint32_t mask = 0;
+    uint64_t exit_frame = 0;
+    bool scripted = false;
+    ReplayHooks() {
+        std::string text;
+        if (const char* file = getenv("AUTO_PRESS_FILE")) {
+            if (FILE* in = fopen(file, "rb")) {
+                int ch;
+                while ((ch = fgetc(in)) != EOF) text += (char)ch;
+                fclose(in);
+            }
+            scripted = true;
+        } else if (const char* inline_script = getenv("AUTO_PRESS")) { text = inline_script; scripted = true; }
+        const char* cursor = text.c_str();
+        while (*cursor) {
+            char* end;
+            const unsigned long long frame = strtoull(cursor, &end, 10);
+            if (*end != ':') break;
+            const unsigned long bits = strtoul(end + 1, &end, 16);
+            script.push_back({frame, (uint32_t)bits});
+            while (*end == ',' || *end == ' ' || *end == '\n' || *end == '\r') ++end;
+            cursor = end;
+        }
+        if (const char* limit = getenv("EXIT_FRAME")) exit_frame = strtoull(limit, nullptr, 10);
+        if (const char* list = getenv("SNAP_FRAME")) {
+            const char* p = list;
+            while (*p) {
+                char* end;
+                snapshots.push_back(strtoull(p, &end, 10));
+                if (end == p) { snapshots.pop_back(); break; }
+                p = *end == ',' ? end + 1 : end;
+            }
+        }
+    }
+    uint32_t buttons_at(uint64_t frame) {
+        while (next < script.size() && script[next].first <= frame) mask = script[next++].second;
+        return mask;
+    }
+    bool wants_snapshot(uint64_t frame) const {
+        for (uint64_t wanted : snapshots) if (wanted == frame) return true;
+        return false;
+    }
+};
+ReplayHooks& replay_hooks() { static ReplayHooks hooks; return hooks; }
+void write_snapshot(uint64_t frame, uint32_t base, uint32_t row_pixels, uint32_t pixel_format) {
+    const char* dir = getenv("SNAP_DIR");
+    char name[600];
+    snprintf(name, sizeof name, "%s/snap_%llu.bmp", dir ? dir : "gen", (unsigned long long)frame);
+    FILE* out = fopen(name, "wb");
+    if (!out) { fprintf(stderr, "[display] cannot write %s\n", name); return; }
+    const uint32_t w = 480, h = 272, data = w * h * 3;
+    unsigned char head[54] = {'B', 'M'};
+    auto put32 = [&](int at, uint32_t v) { for (int i = 0; i < 4; ++i) head[at + i] = (v >> (8 * i)) & 255; };
+    put32(2, 54 + data); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h);
+    head[26] = 1; head[28] = 24; put32(34, data);
+    fwrite(head, 1, 54, out);
+    const unsigned bytes = pixel_format == 3 ? 4 : 2;
+    std::vector<unsigned char> line(w * 3);
+    for (int y = (int)h - 1; y >= 0; --y) {
+        for (unsigned x = 0; x < w; ++x) {
+            uint32_t value = 0;
+            if (base) memcpy(&value, mem_ptr(base + (y * row_pixels + x) * bytes), bytes);
+            const uint32_t rgb = base ? to8888(value, pixel_format) : 0;
+            line[x * 3] = rgb & 255; line[x * 3 + 1] = (rgb >> 8) & 255; line[x * 3 + 2] = (rgb >> 16) & 255;
+        }
+        fwrite(line.data(), 1, line.size(), out);
+    }
+    fclose(out);
+    fprintf(stderr, "[snap] frame %llu -> %s\n", (unsigned long long)frame, name);
+}
 std::vector<uint32_t> pixels(480 * 272);
 void close_video() {
     bindings::close_generic();
@@ -152,6 +231,18 @@ void display_quit() {
     diag_flush();
     std::exit(0);
 }
+/* Yes/No question from other modules (e.g. the title menu's quit prompt). TF_CONFIRM_AUTO=0|1 answers
+ * without a dialog for unattended replays; otherwise ask through SDL, and answer No if no dialog is possible. */
+bool display_confirm(const wchar_t* text) {
+    if (const char* automatic = getenv("TF_CONFIRM_AUTO")) return atoi(automatic) != 0;
+    if (getenv("TF_NO_DIALOG")) return false;
+    static const SDL_MessageBoxButtonData buttons_yes_no[] = {
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No"}, {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes"}};
+    std::string message = to_utf8(text);
+    SDL_MessageBoxData box = {SDL_MESSAGEBOX_INFORMATION, window, "Tag Force Recomp", message.c_str(), 2, buttons_yes_no, nullptr};
+    int chosen = 0;
+    return SDL_ShowMessageBox(&box, &chosen) == 0 && chosen == 1;
+}
 bool hotkey_reserved(int vk) { return vk == 122 || vk == 121 || vk == 27; }
 void display_request_renderer(int renderer_id) {
     if (renderer_id != GFX_RENDER_VULKAN && renderer_id != GFX_RENDER_SOFTWARE) return;
@@ -194,10 +285,13 @@ void display_present() {
         } else if (key == SDLK_F11) video_toggle_fullscreen(window);
         else if (key >= SDLK_F1 && key <= SDLK_F12) plugin_toggle_by_key(112 + key - SDLK_F1);
     }
-    buttons = ctl_active() ? ctl_buttons() : text_input_in_game() ? 0 :
+    auto& hooks = replay_hooks();
+    buttons = ctl_active() ? ctl_buttons() : hooks.scripted ? hooks.buttons_at(frames) : text_input_in_game() ? 0 :
         bindings::keyboard() | bindings::generic_gamepad(bindings::poll_generic(window));
     diag_record_buttons(frames, buttons);
     g_diag_frames = ++frames;
+    if (hooks.wants_snapshot(frames)) write_snapshot(frames, address, stride, format);
+    if (hooks.exit_frame && frames >= hooks.exit_frame) display_quit();
     static const auto interval = pace_ticks(1001.0 / 60.0);
     if (!getenv("NO_PACE")) pace_wait_until(cycle.schedule(pace_now(), interval));
     if (!cycle.present(text_input_in_game(), pace_now(), interval)) return;

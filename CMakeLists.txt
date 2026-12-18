@@ -157,7 +157,15 @@ if(TF_BUILD_LINUX_RUNTIME)
     else()
         list(FILTER sources EXCLUDE REGEX "/gpu_vulkan[.]cpp$")
     endif()
-    add_library(tf_linux_objects OBJECT ${sources} decomp/decomp.cpp)
+    # Swaps (decomp/<module>/*.cpp) are compiled in by default so the Linux build
+    # can run TF_DECOMP_VERIFY and swap-on/off replays. -D TF_LINUX_DECOMP=OFF
+    # builds the unswapped runtime.
+    option(TF_LINUX_DECOMP "Compile the decomp swap modules into the Linux runtime" ON)
+    set(linux_decomp_sources "")
+    if(TF_LINUX_DECOMP)
+        file(GLOB linux_decomp_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/decomp/*/*.cpp")
+    endif()
+    add_library(tf_linux_objects OBJECT ${sources} decomp/decomp.cpp ${linux_decomp_sources})
     target_compile_definitions(tf_linux_objects PUBLIC PSP_TRACE)
     if(TF_LINUX_VULKAN)
         add_dependencies(tf_linux_objects tf_shaders)
