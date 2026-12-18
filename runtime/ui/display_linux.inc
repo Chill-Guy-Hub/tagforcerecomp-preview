@@ -1,5 +1,6 @@
 #include "input_bindings.h"
 #include "text_input.h"
+#include "linux_overlay.h"
 #include "hle.h"
 #include "gfx.h"
 #include "gpu.h"
@@ -30,6 +31,12 @@ SDL_Renderer* renderer;
 SDL_Texture* texture;
 uint32_t address, stride = 512, format = 3, buttons;
 uint64_t frames;
+linux_overlay::FrameCycle cycle;
+inline bool toggle_key(int key, bool shift) {
+    return key == SDLK_PLUS || key == SDLK_KP_PLUS || (shift && key == SDLK_EQUALS);
+}
+
+
 std::string title = "Tag Force Recomp";
 std::vector<uint32_t> pixels(480 * 272);
 void close_video() {
@@ -129,7 +136,7 @@ uint64_t display_frames() { return frames; }
 uint32_t display_buttons() { return buttons; }
 uint32_t display_analog() { return ctl_active() ? ctl_analog() : 0x8080; }
 bool display_mouse_menus() { return false; }
-void display_set_speed(int speed) { audio_out_speed(speed); }
+void display_set_speed(int speed) { cycle.set(speed); audio_out_speed(cycle.speed); }
 void display_notify(const char* msg) {
     fprintf(stderr, "[display] %s\n", msg);
     if (window) SDL_SetWindowTitle(window, msg);
@@ -175,6 +182,10 @@ void display_present() {
             continue;
         }
         if (event.key.repeat) continue;
+        if (toggle_key(key, event.key.keysym.mod & KMOD_SHIFT)) {
+            display_set_speed(cycle.speed == 4 ? 1 : 4);
+            continue;
+        }
         if (key == SDLK_ESCAPE) display_quit();
         if (key == SDLK_F10) {
             auto command = video_menu(window);
@@ -187,8 +198,11 @@ void display_present() {
         bindings::keyboard() | bindings::generic_gamepad(bindings::poll_generic(window));
     diag_record_buttons(frames, buttons);
     g_diag_frames = ++frames;
-    if (address && !g_ctl_nodraw) {
-        for (unsigned y = 0; y < 272; ++y) for (unsigned x = 0; x < 480; ++x) {
+    // Advance every emulated vblank, present and pace once per group.
+    if (!cycle.present(text_input_in_game())) return;
+    if ((address || text_input_in_game()) && !g_ctl_nodraw) {
+        if (!address) std::fill(pixels.begin(), pixels.end(), 0);
+        else for (unsigned y = 0; y < 272; ++y) for (unsigned x = 0; x < 480; ++x) {
             unsigned bytes = format == 3 ? 4 : 2;
             uint32_t value = 0;
             memcpy(&value, mem_ptr(address + (y * stride + x) * bytes), bytes);
@@ -206,7 +220,9 @@ void display_present() {
                 rgb = (blend(p,rgb>>16)<<16) | (blend(p>>8,rgb>>8)<<8) | blend(p>>16,rgb);
             }
         }
+        linux_overlay::Canvas{pixels.data()}.draw(cycle.speed);
         if (!linux_video_present(pixels.data())) display_notify(SDL_GetError());
     }
     pace_grid(!getenv("NO_PACE"));
 }
+

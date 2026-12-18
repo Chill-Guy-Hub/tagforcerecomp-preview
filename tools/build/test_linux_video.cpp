@@ -1,5 +1,6 @@
 #include "input_bindings.h"
 #include "text_input.h"
+#include "linux_overlay.h"
 #include <vector>
 #include "imgio.h"
 #include "modbox.h"
@@ -35,6 +36,26 @@ int main() {
     text_input_finish(true);
     std::wstring result;
     if (text_input_poll(&result) != 2 || result != L"ab") return 7;
+    linux_overlay::FrameCycle cycle;
+    cycle.set(4);
+    int shown = 0;
+    for (int i=0; i<240; ++i) shown += cycle.present(false);
+    if (shown != 60 || !cycle.present(true)) return 13;
+    cycle.set(1);
+    if (!cycle.present(false)) return 14;
+    text_input_begin(L"Name", L"", 12);
+    for (auto c : std::wstring(L"Raffaele+")) text_input_key(0x102, c);
+    linux_overlay::Canvas{rgb.data()}.draw(4);
+    bool ink = false;
+    for (int y=117; y<155; ++y) for (int x=66; x<125; ++x)
+        ink |= rgb[y*480+x] != 0x091323;
+    text_input_key(0x100, 13);
+    if (!ink || text_input_poll(&result) != 2 || result != L"Raffaele+") return 15;
+    int baseline = 8 + linux_overlay::atlas_ascent(20, 6);
+    for (auto c : std::wstring(L"gjpqy")) {
+        const auto& g = linux_overlay::glyph(c, 21);
+        if (!g.h || baseline - g.top + g.h > 29) return 16;
+    }
     int w, h, top;
     std::vector<uint8_t> glyph;
     if (!font_hd_glyph('A', &w, &h, &top, &glyph) || glyph.size() != size_t(w*h)) return 8;

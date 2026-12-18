@@ -59,6 +59,7 @@ static LRESULT CALLBACK win_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 static int g_state;
 static std::wstring g_text;
 static bool g_multi, g_multi_next;
+namespace linux_overlay { bool multiline() { return g_multi; } }
 // Preserve the existing text_input_key message contract for platform adapters.
 constexpr unsigned WM_KEYDOWN = 0x100, WM_CHAR = 0x102;
 constexpr unsigned VK_RETURN = 13, VK_ESCAPE = 27, VK_F1 = 112, VK_F24 = 135;

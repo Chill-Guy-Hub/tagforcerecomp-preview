@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #ifdef __linux__
+#include "../ui/linux_overlay.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include <algorithm>
@@ -119,7 +120,7 @@ bool font_hd_glyph(uint32_t code, int *w, int *h, int *top, std::vector<uint8_t>
 
 #else
 static uint32_t g_uid = 0x7000;
-struct Glyph { int w=0, h=0, left=0, top=0, adv=0; std::vector<uint8_t> a8; };
+using linux_overlay::Glyph;
 struct Fonts {
     FT_Library library{};
     FT_Face latin{}, cjk{};
@@ -145,8 +146,11 @@ static int pixel_size() { return std::clamp(env_int("FONT_PX", kNativeFontPx), 1
 static void init_gdi() {
     auto face = linux_fonts().latin;
     if (!face || FT_Set_Pixel_Sizes(face, 0, pixel_size())) return;
-    ASC = std::clamp(int(face->size->metrics.ascender / 64), 1, 23);
-    DESC = std::clamp(int(-face->size->metrics.descender / 64), 1, 24 - ASC);
+    // The atlas copies rows 1..28, with the baseline at 8 + ASC.
+    // Reserve room below it before fitting the ascender (including rounding).
+    constexpr int visible = 29 - 8;
+    DESC = std::clamp(int((63 - face->size->metrics.descender) / 64), 1, visible - 1);
+    ASC = linux_overlay::atlas_ascent(int(face->size->metrics.ascender / 64), DESC);
     CELL = ASC + DESC;
 }
 static Glyph raster_glyph(uint32_t code, int size) {
@@ -164,6 +168,12 @@ static Glyph raster_glyph(uint32_t code, int size) {
     for (int y = 0; y < g.h; ++y)
         memcpy(g.a8.data() + size_t(y) * g.w, bitmap.buffer + y * bitmap.pitch, g.w);
     return g;
+}
+const linux_overlay::Glyph& linux_overlay::glyph(uint32_t code, int size) {
+    static std::map<std::pair<uint32_t,int>, Glyph> cache;
+    auto entry = cache.try_emplace(std::make_pair(code, size));
+    if (entry.second) entry.first->second = raster_glyph(code, size);
+    return entry.first->second;
 }
 static Glyph& glyph(uint32_t code) {
     static std::map<uint32_t, Glyph> cache;
