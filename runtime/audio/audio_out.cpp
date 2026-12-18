@@ -11,7 +11,7 @@
  * grows (adaptive, 75 -> 170 ms); if it is too far ahead (no limiter) the samples are dropped. WASAPI failing to start falls back to waveOut with the
  * same pull path; TF_AUDIO_WAVEOUT=1 forces it. Disabled with NO_AUDIO=1 or NO_PACE=1.
  *
- * Fast-forward (Cheats menu, audio_out_speed(n), n = 2..8): the game runs n times faster, so it delivers n times more audio per real second. The device
+ * Fast-forward (Cheats menu, audio_out_speed(n), n = 2..16): the game runs n times faster, so it delivers n times more audio per real second. The device
  * thread then reads the ring with WSOLA time-stretching (overlap-add of 40 ms grains, each placed where it best continues the previous one) so the music
  * plays n times faster with the SAME pitch: not muted and not chipmunk-high. Switching in and out goes through a short fade. */
 #ifdef _WIN32
@@ -51,7 +51,7 @@ static double now_ms(void) { return std::chrono::duration<double, std::milli>(st
  * already in the ring, up ~0.6 s with a smoothstep curve when the new track starts). g_pos: 0 = mute, 1 = full volume. */
 static std::atomic<bool> g_skip{false};
 static std::atomic<int> g_ff_n{1};                  /* fast-forward speed requested by the game (1 = normal) */
-void audio_out_speed(int n) { g_ff_n = std::max(1, std::min(8, n)); }
+void audio_out_speed(int n) { g_ff_n = std::max(1, std::min(16, n)); }
 static double g_pos = 1.0, g_skip_end_ms;
 void audio_out_skip(bool on) { std::lock_guard<std::mutex> lk(g_mx); if (g_skip && !on) g_skip_end_ms = now_ms(); g_skip = on; }
 

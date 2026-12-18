@@ -19,7 +19,11 @@ inline int atlas_ascent(int ascent, int descent) {
 
 struct FrameCycle {
     int speed = 1, phase = 0;
-    void set(int n) { speed = std::clamp(n, 1, 8); phase = 0; }
+    int next_speed() const {
+        for (int n : {2, 4, 8, 16}) if (speed < n) return n;
+        return 1;
+    }
+    void set(int n) { speed = std::clamp(n, 1, 16); phase = 0; }
     bool present(bool typing) {
         if (typing || ++phase >= speed) { phase = 0; return true; }
         return false;
@@ -57,8 +61,8 @@ struct Canvas {
         bool caret;
         if (!text_input_live(&value,&caret,&prompt,&limit)) {
             if (speed>1) {
-                rect(422,9,48,22,0x10243a);
-                label(L">> "+std::to_wstring(speed)+L"x",426,24,12,470,0x79f6dc);
+                rect(406,9,64,22,0x10243a);
+                label(L">> "+std::to_wstring(speed)+L"x",411,24,12,470,0x79f6dc);
             }
             return;
         }

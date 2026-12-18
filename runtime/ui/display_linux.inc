@@ -183,7 +183,7 @@ void display_present() {
         }
         if (event.key.repeat) continue;
         if (toggle_key(key, event.key.keysym.mod & KMOD_SHIFT)) {
-            display_set_speed(cycle.speed == 4 ? 1 : 4);
+            display_set_speed(cycle.next_speed());
             continue;
         }
         if (key == SDLK_ESCAPE) display_quit();

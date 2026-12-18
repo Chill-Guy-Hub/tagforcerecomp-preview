@@ -37,12 +37,13 @@ int main() {
     std::wstring result;
     if (text_input_poll(&result) != 2 || result != L"ab") return 7;
     linux_overlay::FrameCycle cycle;
-    cycle.set(4);
-    int shown = 0;
-    for (int i=0; i<240; ++i) shown += cycle.present(false);
-    if (shown != 60 || !cycle.present(true)) return 13;
-    cycle.set(1);
-    if (!cycle.present(false)) return 14;
+    for (int expected : {2, 4, 8, 16, 1, 2, 4, 8, 16, 1}) {
+        cycle.set(cycle.next_speed());
+        if (cycle.speed != expected) return 13;
+        int shown = 0;
+        for (int i=0; i<960; ++i) shown += cycle.present(false);
+        if (shown != 960 / expected || !cycle.present(true)) return 14;
+    }
     text_input_begin(L"Name", L"", 12);
     for (auto c : std::wstring(L"Raffaele+")) text_input_key(0x102, c);
     linux_overlay::Canvas{rgb.data()}.draw(4);
