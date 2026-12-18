@@ -41,9 +41,15 @@ int main() {
         cycle.set(cycle.next_speed());
         if (cycle.speed != expected) return 13;
         int shown = 0;
-        for (int i=0; i<960; ++i) shown += cycle.present(false);
-        if (shown != 960 / expected || !cycle.present(true)) return 14;
+        for (int i=0; i<960; ++i) shown += cycle.present(false, (i+1)*16000/expected, 16000);
+        if (shown != 960 / expected || !cycle.present(true, 0, 16000)) return 14;
     }
+    // At 16x requested but only 4x sustainable, still present every 16 ms.
+    cycle.set(16);
+    int slow = 0;
+    for (int i=1; i<=240; ++i) slow += cycle.present(false, i*4000, 16000);
+    if (slow != 59 || cycle.schedule(1000000, 16000) != 1001000 ||
+        cycle.schedule(2000000, 16000) != 2001000) return 17;
     text_input_begin(L"Name", L"", 12);
     for (auto c : std::wstring(L"Raffaele+")) text_input_key(0x102, c);
     linux_overlay::Canvas{rgb.data()}.draw(4);

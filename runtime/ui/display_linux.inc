@@ -198,8 +198,9 @@ void display_present() {
         bindings::keyboard() | bindings::generic_gamepad(bindings::poll_generic(window));
     diag_record_buttons(frames, buttons);
     g_diag_frames = ++frames;
-    // Advance every emulated vblank, present and pace once per group.
-    if (!cycle.present(text_input_in_game())) return;
+    static const auto interval = pace_ticks(1001.0 / 60.0);
+    if (!getenv("NO_PACE")) pace_wait_until(cycle.schedule(pace_now(), interval));
+    if (!cycle.present(text_input_in_game(), pace_now(), interval)) return;
     if ((address || text_input_in_game()) && !g_ctl_nodraw) {
         if (!address) std::fill(pixels.begin(), pixels.end(), 0);
         else for (unsigned y = 0; y < 272; ++y) for (unsigned x = 0; x < 480; ++x) {
@@ -223,6 +224,5 @@ void display_present() {
         linux_overlay::Canvas{pixels.data()}.draw(cycle.speed);
         if (!linux_video_present(pixels.data())) display_notify(SDL_GetError());
     }
-    pace_grid(!getenv("NO_PACE"));
 }
 

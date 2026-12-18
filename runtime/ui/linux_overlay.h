@@ -19,14 +19,30 @@ inline int atlas_ascent(int ascent, int descent) {
 
 struct FrameCycle {
     int speed = 1, phase = 0;
+    int64_t tick = 0, refresh = 0;
     int next_speed() const {
         for (int n : {2, 4, 8, 16}) if (speed < n) return n;
         return 1;
     }
-    void set(int n) { speed = std::clamp(n, 1, 16); phase = 0; }
-    bool present(bool typing) {
-        if (typing || ++phase >= speed) { phase = 0; return true; }
-        return false;
+    void set(int n) {
+        speed = std::clamp(n, 1, 16);
+        phase = 0;
+        tick = refresh = 0;
+    }
+    // Distribute simulation work across each display interval. Drop old
+    // deadlines after a stall instead of replaying the accumulated debt.
+    int64_t schedule(int64_t now, int64_t interval) {
+        const auto step = interval / speed;
+        if (!tick || now > tick + interval) tick = now;
+        tick += step;
+        return tick;
+    }
+    bool present(bool typing, int64_t now, int64_t interval) {
+        if (!refresh) refresh = now + interval - interval / speed;
+        if (!typing && ++phase < speed && now < refresh) return false;
+        phase = 0;
+        refresh = now >= refresh + interval || now < refresh ? now + interval : refresh + interval;
+        return true;
     }
 };
 
