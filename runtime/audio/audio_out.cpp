@@ -93,7 +93,7 @@ static double g_ff_a, g_ff_sp;                   /* nominal analysis position / 
 static float g_ff_tail[2][4096], g_ff_hop[2][4096];   /* second half of the previous grain / the finished hop being played */
 static uint32_t g_ff_hop_pos, g_ff_hop_n;
 static double g_ff_adj, g_ff_fill;
-static const double FF_FILL = 0.15 * RATE;       /* game samples to keep ahead of the analysis position */
+
 static inline double ring_at(int64_t i, int c) { return g_ring[((uint64_t)i & (RING - 1)) * 2 + c]; }
 static inline double ring_cubic(double pos, int c) {
     const int64_t i = (int64_t)pos; const double x = pos - (double)i;
@@ -109,12 +109,32 @@ static void ff_make_hop(uint32_t dev_rate, double head) {
     memset(grain, 0, sizeof grain);
     bool have = false;
     if (head >= 0) {
-        if (g_ff_first) { g_ff_a = head - FF_FILL; g_ff_sp = -1; }
-        const double adv = g_ff_first ? 0.0 : N * hop_in * (1.0 + g_ff_adj);
-        const double a = g_ff_a + adv;
-        if (a - tol - 8 > (double)g_cleared && a + tol + L * base + 8 < head) {
+        // Keep enough source frames for a bursty producer even at 16x.
+        // Bound latency when stepping back down and never read unwritten PCM.
+        const double reserve = RATE * (0.10 + 0.025 * N);
+        const double earliest = double(g_cleared) + tol + 9;
+        const double latest = head - (tol + L * base + 9);
+        if (g_ff_first) g_ff_sp = -1;
+        // Estimate actual production over several device periods. A fixed
+        // multiplier drains the buffer on machines that cannot sustain it.
+        static double previous_head, rate;
+        static int previous_speed;
+        if (g_ff_first || previous_speed != N || head < previous_head)
+            rate = N;
+        else
+            rate += 0.12 * (std::min(2.0 * N, (head - previous_head) / hop_in) - rate);
+        previous_speed = N;
+        previous_head = head;
+        const double speed = std::clamp(rate, 1.0, double(N));
+        const double desired = g_ff_first ? head - reserve :
+            g_ff_a + hop_in * std::max(0.75, speed * (1.0 + g_ff_adj));
+        // When actual emulation lags the requested multiple, shorten the
+        // analysis stride instead of dropping an entire output hop.
+        const double floor_pos = std::max(earliest, head - 1.5 * reserve);
+        const double a = std::min(latest, std::max(floor_pos, desired));
+        if (a >= earliest && (g_ff_first ? head - earliest >= 0.70 * reserve : a >= g_ff_a + 0.5 * hop_in)) {
             double s = a;
-            if (g_ff_sp >= 0) {   /* the candidate that best continues the previous grain (normalized correlation on the mono sum, every 4th sample) */
+            if (g_ff_sp >= 0 && g_ff_sp + hop_in - 2 > double(g_cleared)) {   /* the candidate that best continues the previous grain (normalized correlation on the mono sum, every 4th sample) */
                 const double ref0 = g_ff_sp + hop_in; double best = -1e30;
                 const int seg = (int)hop_in;
                 for (int d = -tol; d <= tol; d += 2) {
@@ -133,12 +153,12 @@ static void ff_make_hop(uint32_t dev_rate, double head) {
             /* the ring behind the next grain's reference is no longer needed */
             const uint64_t keep = (uint64_t)std::max(0.0, s + hop_in - 8);
             if (keep > g_rd) g_rd = keep;
-            /* keep the reserve near FF_FILL by changing the tempo a little (pitch is not affected) */
-            const double err = (g_ff_fill - FF_FILL) / FF_FILL;   /* > 0: too much buffered -> go faster */
-            g_ff_adj = std::max(-0.12, std::min(0.12, 0.25 * err));
+            /* keep the reserve near reserve by changing the tempo a little (pitch is not affected) */
+            const double err = (g_ff_fill - reserve) / reserve;   /* > 0: too much buffered -> go faster */
+            g_ff_adj = std::max(-0.45, std::min(0.12, 0.75 * err));
         }
     }
-    if (!have) g_ff_sp = -1;   /* nothing to play: the next grain starts fresh (silence meanwhile) */
+    if (!have) { g_ff_sp = -1; g_ff_first = true; g_ff_adj = 0; }   /* nothing to play: the next grain starts fresh (silence meanwhile) */
     for (uint32_t j = 0; j < Hs; j++) for (int c = 0; c < 2; c++) { g_ff_hop[c][j] = g_ff_tail[c][j] + grain[c][j]; g_ff_tail[c][j] = grain[c][Hs + j]; }
     g_ff_hop_pos = 0; g_ff_hop_n = Hs;
 }
