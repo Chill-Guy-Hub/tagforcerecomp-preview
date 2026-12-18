@@ -7,10 +7,20 @@
  *   texturas sao enviadas num command buffer de upload separado (sem quebrar o render pass); VkPipelineCache gravado em disco.
  * - uma unica submissao por quadro (apresentacao), salvo leituras sincronas (comparacao com o nativo). */
 #define VK_NO_PROTOTYPES
+#ifdef _WIN32
 #define VK_USE_PLATFORM_WIN32_KHR
+#define TF_PLATFORM_FUNCS(X) X(vkCreateWin32SurfaceKHR)
+#else
+#define TF_PLATFORM_FUNCS(X)
+#endif
 #include <mutex>
 #include <thread>
 #include <vulkan/vulkan.h>
+#ifdef __linux__
+#include <SDL_vulkan.h>
+#include "linux_files.h"
+#define _wfopen linux_files::open
+#endif
 #include "gpu.h"
 #include "gfx.h"
 #include "util.h"
@@ -29,7 +39,7 @@
 #define VK_INSTANCE_FUNCS(X) \
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceQueueFamilyProperties) \
     X(vkGetPhysicalDeviceMemoryProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr) X(vkEnumerateDeviceExtensionProperties) \
-    X(vkCreateWin32SurfaceKHR) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
+    TF_PLATFORM_FUNCS(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
     X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR) X(vkGetPhysicalDeviceFeatures2) X(vkGetPhysicalDeviceFormatProperties)
 #define VK_DEVICE_FUNCS(X) \
     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueWaitIdle) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) \
@@ -51,7 +61,10 @@ VK_GLOBAL_FUNCS(X) VK_INSTANCE_FUNCS(X) VK_DEVICE_FUNCS(X)
 #undef X
 static PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr_;
 
-static HWND g_hwnd; static HMODULE g_lib;
+static GpuWindow g_hwnd;
+#ifdef _WIN32
+static HMODULE g_lib;
+#endif
 static VkInstance g_inst; static VkPhysicalDevice g_pd; static VkDevice g_dev; static VkQueue g_q, g_qpres; static uint32_t g_qf; static bool g_sepq;
 static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkFormat g_swapFmt; static VkExtent2D g_swapExt;
 static std::vector<VkImage> g_swapImg; static std::vector<VkImageView> g_swapView; static std::vector<VkSemaphore> g_renderDone;
@@ -354,7 +367,10 @@ static void start_pipe_warm(void) {
     if (keys.empty() || getenv("TF_NO_PIPE_WARM")) return;
     g_warmStop = false;
     g_warmThr = std::thread([keys] {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); t_pipeWarm = true;
+#ifdef _WIN32
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+        t_pipeWarm = true;
         const double t0 = gpu_now_us(); size_t n = 0;
         for (uint64_t k : keys) { if (g_warmStop) break; VkPipeline p = pipe_for_key(k); if (p) vkDestroyPipeline(g_dev, p, nullptr); n++; }
         fprintf(stderr, "[gpu] %zu pipeline(s) pre-compiled in the background in %.0f ms\n", n, (gpu_now_us() - t0) / 1000.0);
@@ -900,11 +916,21 @@ static bool create_swap(int cw, int ch, VkSwapchainKHR old = VK_NULL_HANDLE) {
 }
 static bool ensure_swap(void) {
     if (!g_dev || !g_hwnd) return false;
+#ifdef _WIN32
     RECT cr; GetClientRect(g_hwnd, &cr); int cw = cr.right - cr.left, ch = cr.bottom - cr.top;
+#else
+    int cw = 0, ch = 0;
+    SDL_Vulkan_GetDrawableSize(g_hwnd, &cw, &ch);
+#endif
+
     if (cw <= 0 || ch <= 0) return false;   /* minimizada */
     if (!g_surf) {
+#ifdef _WIN32
         VkWin32SurfaceCreateInfoKHR ci = {VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR}; ci.hinstance = GetModuleHandleA(nullptr); ci.hwnd = g_hwnd;
         CHK(vkCreateWin32SurfaceKHR(g_inst, &ci, nullptr, &g_surf));
+#else
+        if (!SDL_Vulkan_CreateSurface(g_hwnd, g_inst, &g_surf)) return false;
+#endif
         VkBool32 ok = VK_FALSE; vkGetPhysicalDeviceSurfaceSupportKHR(g_pd, g_qf, g_surf, &ok); if (!ok) { fprintf(stderr, "[vulkan] a fila nao apresenta nessa janela\n"); return false; }
     }
     if (!g_swap) return create_swap(cw, ch);
@@ -1000,7 +1026,13 @@ static void vk_set_overlay(const uint32_t *rgba) {
 
 /* ------------------------------------------------------------------ inicializacao */
 static void destroy_all(void) {
-    if (!g_dev) return;
+    if (!g_dev) {
+        if (g_surf && g_inst) vkDestroySurfaceKHR(g_inst, g_surf, nullptr);
+        if (g_inst) vkDestroyInstance(g_inst, nullptr);
+        g_inst = VK_NULL_HANDLE;
+        g_surf = VK_NULL_HANDLE;
+        return;
+    }
     stop_pipe_warm(); wait_all(); save_pcache();
     destroy_swap();
     for (int i = 0; i < kMaxFb; i++) if (g_fb[i].used) { FbRec &f = g_fb[i]; free_img(f.col); free_img(f.dep); free_img(f.mc); f = FbRec(); }
@@ -1029,9 +1061,14 @@ static void destroy_all(void) {
     g_inited = false; g_allocs = 0; g_pend = Pend(); g_inRender = false; g_curFb = -1; g_cur = 0;
 }
 static bool load_lib(void) {
+#ifdef _WIN32
     if (g_lib) return true;
     g_lib = LoadLibraryA("vulkan-1.dll"); if (!g_lib) { fprintf(stderr, "[vulkan] vulkan-1.dll nao encontrada\n"); return false; }
     vkGetInstanceProcAddr_ = (PFN_vkGetInstanceProcAddr)(void *)GetProcAddress(g_lib, "vkGetInstanceProcAddr"); if (!vkGetInstanceProcAddr_) return false;
+#else
+    vkGetInstanceProcAddr_ = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
+    if (!vkGetInstanceProcAddr_) return false;
+#endif
 #define X(n) n = (PFN_##n)(void *)vkGetInstanceProcAddr_(nullptr, #n);
     VK_GLOBAL_FUNCS(X)
 #undef X
@@ -1039,19 +1076,39 @@ static bool load_lib(void) {
 }
 static bool build_device(void) {
     VkApplicationInfo ai = {VK_STRUCTURE_TYPE_APPLICATION_INFO}; ai.pApplicationName = "Tag Force Recomp"; ai.apiVersion = VK_API_VERSION_1_3;
+#ifdef _WIN32
     const char *iext[] = {"VK_KHR_surface", "VK_KHR_win32_surface"};
     VkInstanceCreateInfo ic = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; ic.pApplicationInfo = &ai; ic.enabledExtensionCount = 2; ic.ppEnabledExtensionNames = iext;
+#else
+    unsigned count = 0;
+    if (!SDL_Vulkan_GetInstanceExtensions(g_hwnd, &count, nullptr) || !count) return false;
+    std::vector<const char*> names(count);
+    if (!SDL_Vulkan_GetInstanceExtensions(g_hwnd, &count, names.data())) return false;
+    VkInstanceCreateInfo ic = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    ic.pApplicationInfo = &ai;
+    ic.enabledExtensionCount = count;
+    ic.ppEnabledExtensionNames = names.data();
+#endif
     CHK(vkCreateInstance(&ic, nullptr, &g_inst));
 #define X(n) n = (PFN_##n)(void *)vkGetInstanceProcAddr_(g_inst, #n);
     VK_INSTANCE_FUNCS(X)
 #undef X
+#ifdef __linux__
+    if (!SDL_Vulkan_CreateSurface(g_hwnd, g_inst, &g_surf)) return false;
+#endif
     uint32_t np = 0; vkEnumeratePhysicalDevices(g_inst, &np, nullptr); std::vector<VkPhysicalDevice> pds(np); vkEnumeratePhysicalDevices(g_inst, &np, pds.data());
     int best = -1, bestScore = -1; uint32_t bestQf = 0;
     for (uint32_t i = 0; i < np; i++) {
         VkPhysicalDeviceProperties pr; vkGetPhysicalDeviceProperties(pds[i], &pr);
         if (pr.apiVersion < VK_API_VERSION_1_3) continue;
         uint32_t nq = 0; vkGetPhysicalDeviceQueueFamilyProperties(pds[i], &nq, nullptr); std::vector<VkQueueFamilyProperties> qp(nq); vkGetPhysicalDeviceQueueFamilyProperties(pds[i], &nq, qp.data());
-        int qf = -1; for (uint32_t q = 0; q < nq; q++) if (qp[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) { qf = (int)q; break; }
+        int qf = -1; for (uint32_t q = 0; q < nq; q++) if (qp[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+#ifdef __linux__
+            VkBool32 supported = VK_FALSE;
+            if (vkGetPhysicalDeviceSurfaceSupportKHR(pds[i], q, g_surf, &supported) != VK_SUCCESS || !supported) continue;
+#endif
+            qf = (int)q; break;
+        }
         if (qf < 0) continue;
         uint32_t ne = 0; vkEnumerateDeviceExtensionProperties(pds[i], nullptr, &ne, nullptr); std::vector<VkExtensionProperties> ex(ne); vkEnumerateDeviceExtensionProperties(pds[i], nullptr, &ne, ex.data());
         bool sw = false; for (auto &e : ex) if (!strcmp(e.extensionName, "VK_KHR_swapchain")) sw = true;
@@ -1138,7 +1195,7 @@ static bool build_resources(void) {
     uint32_t px = 0xffffffffu; if (!upload_img(upbuf(), g_dummy, &px, 4, 1, 1, 1)) return false;
     return true;
 }
-static bool vk_init(HWND wnd) {
+static bool vk_init(GpuWindow wnd) {
     g_hwnd = wnd; g_dbg = getenv("TF_GPU_DEBUG") != nullptr;
     if (g_inited) return ensure_swap();
     if (!load_lib() || !build_device()) { destroy_all(); return false; }

@@ -8,6 +8,7 @@
 #include "pacing.h"
 #include "imgio.h"
 #include <SDL_render.h>
+#include "menu.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,7 @@ int plugin_toggle_by_key(int);
 namespace {
 constexpr Uint32 subsystems = 0x20 | 0x200; // SDL video and joystick
 SDL_Window* window;
+bool vulkan_active;
 SDL_Renderer* renderer;
 SDL_Texture* texture;
 uint32_t address, stride = 512, format = 3, buttons;
@@ -32,6 +34,10 @@ std::string title = "Tag Force Recomp";
 std::vector<uint32_t> pixels(480 * 272);
 void close_video() {
     bindings::close_generic();
+#ifndef TF_LINUX_SOFTWARE
+    if (vulkan_active) gpu_release_swapchain();
+    vulkan_active = false;
+#endif
     if (texture) SDL_DestroyTexture(texture);
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
@@ -40,8 +46,23 @@ void close_video() {
 }
 }
 bool linux_video_open() {
-    if (window) return texture != nullptr;
+    if (window) return vulkan_active || texture != nullptr;
     if (SDL_InitSubSystem(subsystems) != 0) return false;
+#ifndef TF_LINUX_SOFTWARE
+    if (g_gfx.renderer == GFX_RENDER_VULKAN) {
+        window = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                  960, 544, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
+        g_gpu_lost = false;
+        if (window && gpu_select(GFX_RENDER_VULKAN) && gpu_init(window)) {
+            vulkan_active = true;
+            return true;
+        }
+        if (window) SDL_DestroyWindow(window);
+        window = nullptr;
+        fprintf(stderr, "[display] Vulkan unavailable, falling back to SDL\n");
+    }
+#endif
+    g_gfx.renderer = GFX_RENDER_SOFTWARE;
     window = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                               960, 544, SDL_WINDOW_RESIZABLE);
     if (window) renderer = SDL_CreateRenderer(window, -1, 0);
@@ -53,14 +74,35 @@ bool linux_video_open() {
 }
 void linux_video_close() { close_video(); }
 bool linux_video_present(const uint32_t* rgb) {
+#ifndef TF_LINUX_SOFTWARE
+    if (vulkan_active && rgb) {
+        gpu_present_pixels(rgb, 480, 272);
+        if (!g_gpu_lost) return true;
+        close_video();
+        g_gfx.renderer = GFX_RENDER_SOFTWARE;
+        if (!linux_video_open()) return false;
+    }
+#endif
     if (!texture || !rgb || SDL_UpdateTexture(texture, nullptr, rgb, 480 * 4)) return false;
     if (SDL_RenderClear(renderer) || SDL_RenderCopy(renderer, texture, nullptr, nullptr)) return false;
     SDL_RenderPresent(renderer);
     return true;
 }
+int linux_video_probe(bool require_vulkan) {
+    g_gfx.renderer = require_vulkan ? GFX_RENDER_VULKAN : GFX_RENDER_SOFTWARE;
+    if (!linux_video_open()) { fprintf(stderr, "%s\n", SDL_GetError()); return 1; }
+    bool ok = !require_vulkan || vulkan_active;
+    for (unsigned i = 0; ok && i < 8; ++i) {
+        SDL_PumpEvents();
+        std::fill(pixels.begin(), pixels.end(), 0x112233u + i * 0x080808u);
+        ok = linux_video_present(pixels.data()) && (!require_vulkan || vulkan_active);
+    }
+    fprintf(stderr, "[display] %s probe %s\n", require_vulkan ? "Vulkan" : "SDL", ok ? "passed" : "failed");
+    linux_video_close();
+    return ok ? 0 : 1;
+}
 void display_init() {
     gfx_load();
-    g_gfx.renderer = GFX_RENDER_SOFTWARE;
     if (!linux_video_open()) {
         fprintf(stderr, "[display] %s\n", SDL_GetError());
         diag_flush();
@@ -90,10 +132,13 @@ void display_quit() {
     diag_flush();
     std::exit(0);
 }
-bool hotkey_reserved(int vk) { return vk == 122 || vk == 27; }
+bool hotkey_reserved(int vk) { return vk == 122 || vk == 121 || vk == 27; }
 void display_request_renderer(int renderer_id) {
-    if (renderer_id != GFX_RENDER_SOFTWARE) display_notify("Linux software display active");
-    g_gfx.renderer = GFX_RENDER_SOFTWARE;
+    if (renderer_id != GFX_RENDER_VULKAN && renderer_id != GFX_RENDER_SOFTWARE) return;
+    if (window && vulkan_active == (renderer_id == GFX_RENDER_VULKAN)) return;
+    close_video();
+    g_gfx.renderer = renderer_id;
+    if (!linux_video_open()) { display_notify(SDL_GetError()); display_quit(); }
 }
 void display_capture_event(const char* tag) {
     fprintf(stderr, "[display] frame %llu: %s\n", (unsigned long long)frames, tag);
@@ -118,8 +163,11 @@ void display_present() {
         }
         if (event.key.repeat) continue;
         if (key == SDLK_ESCAPE) display_quit();
-        if (key == SDLK_F11) SDL_SetWindowFullscreen(window,
-            SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+        if (key == SDLK_F10) {
+            auto command = video_menu(window);
+            if (command == VideoCommand::quit) display_quit();
+            if (command == VideoCommand::fullscreen) video_toggle_fullscreen(window);
+        } else if (key == SDLK_F11) video_toggle_fullscreen(window);
         else if (key >= SDLK_F1 && key <= SDLK_F12) plugin_toggle_by_key(112 + key - SDLK_F1);
     }
     buttons = ctl_active() ? ctl_buttons() : text_input_in_game() ? 0 :

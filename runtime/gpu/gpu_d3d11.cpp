@@ -16,7 +16,7 @@ void d3d_flush(void);
 template <class T> static void rel(T *&p) { if (p) { p->Release(); p = nullptr; } }
 
 volatile bool g_excl_failed;
-volatile bool g_gpu_lost;   /* shared with the Vulkan backend (gpu.h) */
+
 static ID3D11Device *g_dev; static ID3D11DeviceContext *g_ctx;
 static IDXGISwapChain1 *g_swap; static ID3D11RenderTargetView *g_back; static int g_bw, g_bh;
 static bool g_tearing, g_dbg, g_excl;   /* g_excl: swap chain in exclusive fullscreen (Present must not use ALLOW_TEARING there) */ static char g_adapter[128] = "?";

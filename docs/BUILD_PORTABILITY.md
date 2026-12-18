@@ -1,6 +1,6 @@
 # CMake portability foundation
 
-The native Linux x86-64 build uses SDL2 software presentation. Windows uses
+The Linux x86-64 build supports SDL2 software and Vulkan presentation. Windows uses
 the existing native GUI and graphics backends. Runtime packaging is separate.
 
 ## Linux ELF
@@ -26,8 +26,27 @@ native TinyCC tree separately. Installed data and game assets are not packaged. 
 Optional decomp swap modules are excluded from this experimental preset.
 The Linux backend currently uses a terminal picker, software display and
 in-game text input. It lacks the full Windows launcher, hotkey, diagnostics
-and capture interfaces. Vulkan is not enabled. The Windows-only D3D11,
-theme and menu units are excluded.
+and capture interfaces. The Linux menu uses SDL dialogs with a dark palette where supported.
+F10 opens the session menu and F11 toggles fullscreen. Direct3D 11 remains
+a Windows backend. Linux builds the other 52 runtime units by default.
+
+### Vulkan presentation
+
+Install Vulkan 1.3 headers and glslc for the default build. For a build
+without Vulkan, use `./build.sh elf -D TF_LINUX_VULKAN=OFF`. Re-enable
+with `-D TF_LINUX_VULKAN=ON` on a previously configured build.
+
+```sh
+./build/linux-elf/TagForceRecomp --test-video
+./build/linux-elf/TagForceRecomp --test-vulkan
+TF_GPU=2 ./build/linux-elf/TagForceRecomp --data /path/to/installed-data
+```
+
+The Vulkan path presents the CPU-rendered framebuffer through the existing
+Vulkan backend using an SDL surface. GPU primitive replay remains disabled.
+If Vulkan initialization fails, normal startup falls back to SDL. The
+Vulkan test requires Vulkan and returns failure on fallback. Set
+`TF_NO_DIALOG=1` for terminal-only errors.
 
 ## Simple build entry points
 

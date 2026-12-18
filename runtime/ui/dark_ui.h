@@ -1,3 +1,11 @@
+#pragma once
+#ifdef __linux__
+struct SDL_Window;
+namespace dark {
+int prompt(SDL_Window* parent, const char* title, const char* text, const char* const* labels, int count);
+void error(const char* message);
+}
+#else
 /* Interface escura das janelas nativas (versao de PC): caixa de mensagem propria no lugar da MessageBox do Windows (que nao
  * tem modo escuro e saia no tema classico) e ajudantes para as outras janelas (barra de titulo, botoes, cores). Uma paleta so
  * para tudo da recomp (menus, caixas, ajustes, tela de abertura e os paineis dos mods no jogo): azul-marinho com dourado. */
@@ -34,4 +42,4 @@ int tf_msgbox(HWND owner, const wchar_t *text, const wchar_t *title, UINT flags)
 /* Icone do programa (recurso 1, runtime/app.ico) na janela, no tamanho exato da escala da tela: a barra de tarefas e o Alt+Tab
  * usam o grande (32 px x escala real do monitor), a barra de titulo o pequeno (16 px x DPI da propria janela). */
 void set_app_icon(HWND h);
-
+#endif

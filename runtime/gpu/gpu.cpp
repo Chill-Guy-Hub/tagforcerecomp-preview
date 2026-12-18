@@ -9,6 +9,7 @@
 #include <thread>
 #include <chrono>
 
+volatile bool g_gpu_lost = false;
 double g_gpu_us[8], g_gpu_pipe_ms;
 #ifndef _WIN32
 double gpu_now_us(void) {

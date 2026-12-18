@@ -130,9 +130,30 @@ if(TF_BUILD_LINUX_RUNTIME)
     pkg_check_modules(HOST_LIBS REQUIRED IMPORTED_TARGET
         sdl2>=2.0.14 freetype2 gdk-pixbuf-2.0 gobject-2.0 libavcodec>=59 libavutil>=57)
     file(GLOB sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/runtime/*/*.cpp")
-    list(FILTER sources EXCLUDE REGEX "/(gpu_d3d11|gpu_vulkan|dark_ui|menu)[.]cpp$")
+    # Direct3D is Windows-only. SDL supplies Linux dialogs and window controls.
+    list(FILTER sources EXCLUDE REGEX "/gpu_d3d11[.]cpp$")
+    option(TF_LINUX_VULKAN "Compile Vulkan presentation on Linux" ON)
+    if(TF_LINUX_VULKAN)
+        find_program(TF_GLSLC NAMES glslc REQUIRED)
+        find_path(TF_VULKAN_INCLUDE_DIR NAMES vulkan/vulkan.h REQUIRED)
+        set(TF_SHADER_HEADER "${PROJECT_SOURCE_DIR}/gen/gpu_spv.h")
+        add_custom_target(tf_shaders
+            COMMAND "${CMAKE_COMMAND}" -E env "GLSLC=${TF_GLSLC}"
+                "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build/spv2h.py"
+            BYPRODUCTS "${TF_SHADER_HEADER}"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            VERBATIM)
+    else()
+        list(FILTER sources EXCLUDE REGEX "/gpu_vulkan[.]cpp$")
+    endif()
     add_library(tf_linux_objects OBJECT ${sources} decomp/decomp.cpp)
-    target_compile_definitions(tf_linux_objects PUBLIC PSP_TRACE TF_LINUX_SOFTWARE)
+    target_compile_definitions(tf_linux_objects PUBLIC PSP_TRACE)
+    if(TF_LINUX_VULKAN)
+        add_dependencies(tf_linux_objects tf_shaders)
+        target_include_directories(tf_linux_objects PRIVATE "${TF_VULKAN_INCLUDE_DIR}")
+    else()
+        target_compile_definitions(tf_linux_objects PRIVATE TF_LINUX_SOFTWARE)
+    endif()
     target_include_directories(tf_linux_objects PUBLIC
         runtime runtime/core runtime/hle runtime/gpu runtime/ui runtime/audio runtime/mods)
     target_link_libraries(tf_linux_objects PUBLIC Threads::Threads PkgConfig::HOST_LIBS ${CMAKE_DL_LIBS})
@@ -158,7 +179,7 @@ if(TF_BUILD_LINUX_RUNTIME)
     if(BUILD_TESTING)
         add_executable(tf_video_test tools/build/test_linux_video.cpp
             runtime/ui/display.cpp runtime/ui/input_generic.cpp runtime/ui/text_input.cpp
-            runtime/ui/modbox.cpp runtime/gpu/imgio.cpp
+            runtime/ui/modbox.cpp runtime/ui/menu.cpp runtime/ui/dark_ui.cpp runtime/gpu/imgio.cpp
             runtime/gpu/gfx.cpp runtime/gpu/raster_pool.cpp runtime/hle/hle_font.cpp
             runtime/core/host.cpp runtime/core/platform_memory.cpp runtime/gpu/hdfont.cpp runtime/core/util.cpp)
         target_compile_definitions(tf_video_test PRIVATE PSP_TRACE TF_LINUX_SOFTWARE)
@@ -167,6 +188,8 @@ if(TF_BUILD_LINUX_RUNTIME)
         target_link_options(tf_video_test PRIVATE -Wl,--gc-sections)
         target_link_libraries(tf_video_test PRIVATE Threads::Threads PkgConfig::HOST_LIBS ${CMAKE_DL_LIBS})
         add_test(NAME linux_video COMMAND tf_video_test)
+        add_test(NAME linux_sdl_probe COMMAND TagForceRecomp --test-video)
+        set_tests_properties(linux_sdl_probe PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software")
         add_test(NAME linux_cli COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build/test_linux_cli.py" "$<TARGET_FILE:TagForceRecomp>")
     endif()
     return()

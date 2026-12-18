@@ -1,7 +1,5 @@
 /* Executavel do runtime: escolhe a ISO (--iso ou janela inicial), carrega o BOOT e roda o jogo. */
-#ifndef __linux__
 #include "dark_ui.h"
-#endif
 #include "hle.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +17,7 @@
 #include <chrono>
 #include <thread>
 static void show_error(const wchar_t* message) {
-    fprintf(stderr, "%s\n", to_utf8(message).c_str());
+    dark::error(to_utf8(message).c_str());
 }
 #define tf_msgbox(parent, message, title, flags) show_error(message)
 #endif
@@ -87,9 +85,13 @@ int main() {
     return false;
 }
 
+int linux_video_probe(bool require_vulkan);
 int main(int argc, char** utf8_args) {
+    if (argc == 2 && std::string(utf8_args[1]) == "--test-vulkan") return linux_video_probe(true);
+    if (argc == 2 && std::string(utf8_args[1]) == "--test-video") return linux_video_probe(false);
     if (argc == 2 && std::string(utf8_args[1]) == "--help") {
-        puts("TagForceRecomp Linux x86-64 (experimental software display)\n"
+        puts("TagForceRecomp Linux x86-64 (experimental SDL2 display)\n"
+             "  --test-video | --test-vulkan\n"
              "  --install ISO EMPTY_DIRECTORY\n"
              "  --verify ISO DIRECTORY\n"
              "  --data DIRECTORY  (requires translator and native TinyCC runtime)");

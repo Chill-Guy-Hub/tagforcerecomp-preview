@@ -1,3 +1,31 @@
+#ifdef __linux__
+#include "dark_ui.h"
+#include <SDL_messagebox.h>
+#include <cstdio>
+#include <vector>
+#include <cstdlib>
+namespace dark {
+int prompt(SDL_Window* parent, const char* title, const char* text, const char* const* labels, int count) {
+    if (!title || !text || !labels || count < 1) return -1;
+    SDL_MessageBoxColorScheme palette = {{{17,21,36}, {236,240,250}, {50,60,94}, {38,46,76}, {222,182,92}}};
+    std::vector<SDL_MessageBoxButtonData> buttons;
+    for (int i=0; i<count; ++i) {
+        Uint32 flags = i == 0 ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0;
+        buttons.push_back({flags, i, labels[i]});
+    }
+    SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, parent, title, text, count, buttons.data(), &palette};
+    int choice = -1;
+    if (SDL_ShowMessageBox(&dialog, &choice) != 0) return -1;
+    return choice;
+}
+void error(const char* message) {
+    std::fprintf(stderr, "%s\n", message);
+    if (std::getenv("TF_NO_DIALOG") || (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY"))) return;
+    const char* buttons[] = {"Close"};
+    prompt(nullptr, "Tag Force Recomp", message, buttons, 1);
+}
+}
+#else
 /* Interface escura das janelas nativas: ver dark_ui.h. */
 #include "dark_ui.h"
 #include <dwmapi.h>
@@ -224,3 +252,4 @@ int tf_msgbox(HWND owner, const wchar_t *text, const wchar_t *title, UINT flags)
     if (quit) PostQuitMessage(quitCode);
     return b.result;
 }
+#endif
