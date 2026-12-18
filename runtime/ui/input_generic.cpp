@@ -1,3 +1,4 @@
+#ifndef __linux__
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <vector>
@@ -137,6 +138,34 @@ struct AsyncControllers {
 };
 }
 GenericState poll_generic(HWND window) { static AsyncControllers controllers; return controllers.poll(window); }
+#else
+#include "input_bindings.h"
+#include <algorithm>
+namespace bindings {
+static SDL_Joystick* joystick;
+void close_generic() {
+    if (joystick) SDL_JoystickClose(joystick);
+    joystick = nullptr;
+}
+GenericState poll_generic(SDL_Window*) {
+    if (joystick && !SDL_JoystickGetAttached(joystick)) close_generic();
+    if (!joystick && SDL_NumJoysticks() > 0) joystick = SDL_JoystickOpen(0);
+    GenericState state{};
+    if (!joystick) return state;
+    state.connected = true;
+    SDL_JoystickUpdate();
+    for (int i = 0; i < std::min(128, SDL_JoystickNumButtons(joystick)); ++i)
+        state.buttons[i] = SDL_JoystickGetButton(joystick, i) != 0;
+    const auto hat = SDL_JoystickNumHats(joystick) > 0 ? SDL_JoystickGetHat(joystick, 0) : 0;
+    const int x = SDL_JoystickNumAxes(joystick) >= 1 ? SDL_JoystickGetAxis(joystick, 0) : 0;
+    const int y = SDL_JoystickNumAxes(joystick) >= 2 ? SDL_JoystickGetAxis(joystick, 1) : 0;
+    if ((hat & SDL_HAT_UP) || y < -16000) state.directions |= 1;
+    if ((hat & SDL_HAT_DOWN) || y > 16000) state.directions |= 2;
+    if ((hat & SDL_HAT_LEFT) || x < -16000) state.directions |= 4;
+    if ((hat & SDL_HAT_RIGHT) || x > 16000) state.directions |= 8;
+    return state;
+}
+#endif
 unsigned generic_capture(const GenericState &state) {
     unsigned choice=state.directions;
     if(choice && (choice&(choice-1))) return 0;

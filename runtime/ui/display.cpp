@@ -1,3 +1,16 @@
+#ifdef __linux__
+static unsigned to8888(unsigned p, unsigned fmt) {   /* -> 0x00RRGGBB */
+    unsigned r, g, b;
+    switch (fmt) {
+    case 0: r = (p & 31) * 255 / 31; g = ((p >> 5) & 63) * 255 / 63; b = ((p >> 11) & 31) * 255 / 31; break;
+    case 1: r = (p & 31) * 255 / 31; g = ((p >> 5) & 31) * 255 / 31; b = ((p >> 10) & 31) * 255 / 31; break;
+    case 2: r = (p & 15) * 17; g = ((p >> 4) & 15) * 17; b = ((p >> 8) & 15) * 17; break;
+    default: r = p & 255; g = (p >> 8) & 255; b = (p >> 16) & 255; break;
+    }
+    return (r << 16) | (g << 8) | b;
+}
+#include "display_linux.inc"
+#else
 #include "input_bindings.h"
 /* Janela Win32 que mostra o framebuffer do PSP (480x272, ampliado 2x). Chamada a cada vblank pelo agendador. */
 #include <mutex>
@@ -1230,3 +1243,5 @@ static void latch_buttons(void) {   /* chamado a cada quadro */
     }
 }
 uint32_t display_buttons(void) { return g_latched; }
+
+#endif

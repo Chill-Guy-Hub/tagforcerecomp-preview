@@ -1,7 +1,13 @@
 #include "gfx.h"
 #include "raster_pool.h"
 #include "util.h"
+#ifndef __linux__
 #include <dxgi.h>
+#else
+#include "linux_files.h"
+#define GetPrivateProfileIntW linux_files::read_int
+#define WritePrivateProfileStringW linux_files::write_value
+#endif
 #include <vector>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +21,7 @@ static std::wstring ini_path() { return app_ini_path(); }
 /* Video memory of the best adapter, in MB (dedicated; for integrated GPUs a quarter of the shared system memory), and whether it is an integrated one.
  * Used to size the texture budgets and to cap the automatic resolution on weak machines. Cached; 0 when DXGI cannot tell. */
 int gfx_vram_mb(bool *integrated) {
+#ifndef __linux__
     static int mb = -1; static bool integ;
     if (mb < 0) {
         mb = 0; IDXGIFactory1 *fac = nullptr;
@@ -34,6 +41,30 @@ int gfx_vram_mb(bool *integrated) {
 }
 int gfx_res_monitor(void) {
     const int h = GetSystemMetrics(SM_CYSCREEN);
+#else
+    // DRM exposes dedicated memory on supported adapters. Zero means unknown.
+    std::error_code ec;
+    uint64_t best = 0;
+    namespace fs = std::filesystem;
+    for (fs::directory_iterator it("/sys/class/drm", ec), end; !ec && it != end; it.increment(ec)) {
+        std::ifstream info(it->path() / "device/mem_info_vram_total");
+        uint64_t bytes;
+        if (info >> bytes) best = std::max(best, bytes);
+    }
+    if (integrated) *integrated = best > 0 && best < (1ull << 30);
+    return int(best >> 20);
+}
+int gfx_res_monitor(void) {
+    int h = 0;
+    std::error_code ec;
+    namespace fs = std::filesystem;
+    for (fs::directory_iterator it("/sys/class/drm", ec), end; !ec && it != end; it.increment(ec)) {
+        std::ifstream modes(it->path() / "modes");
+        int width, height; char x;
+        if (modes >> width >> x >> height && x == 'x') h = std::max(h, height);
+    }
+    if (!h) return 1;
+#endif
     int f = 8;
     for (int c : {1, 2, 3, 4, 6, 8}) if (272 * c >= h - 8) { f = c; break; }   /* 720 -> 3 (816), 1080 -> 4 (1088), 1440 -> 6 (1632), 2160 -> 8 (2176) */
     /* "Match monitor" must not be a trap on weak hardware: cap by the GPU (integrated or < 2 GB -> 3x, < 4 GB -> 4x); the user can still pick any resolution by hand */
@@ -54,6 +85,9 @@ void gfx_load(void) {
     if (getenv("TF_RES")) { g_gfx.res = atoi(getenv("TF_RES")); g_gfx.res_auto = false; }
     g_gfx.renderer = (int)GetPrivateProfileIntW(L"graficos", L"renderizador", g_gfx.renderer, ini.c_str());
     if (getenv("TF_GPU")) g_gfx.renderer = atoi(getenv("TF_GPU"));   /* testes: TF_GPU=0 software, 1 Direct3D 11, 2 Vulkan */
+#ifdef __linux__
+    if (g_gfx.renderer == GFX_RENDER_D3D11) g_gfx.renderer = GFX_RENDER_SOFTWARE;
+#endif
     if (g_gfx.renderer < 0 || g_gfx.renderer > 2) g_gfx.renderer = GFX_RENDER_SOFTWARE;
     if (g_gfx.res < 1 || g_gfx.res > 8) g_gfx.res = 1;
     g_gfx.msaa = 1;   /* MSAA was removed (cost performance, barely visible): always off; drop the key an older ini may still carry */
@@ -129,6 +163,7 @@ void gfx_dest_rect(int cw, int ch, int *ox, int *oy, int *ow, int *oh) {
     *ox = (cw - w) / 2; *oy = (ch - h) / 2; *ow = w; *oh = h;
 }
 
+#ifndef __linux__
 void gfx_paint(HDC dc, const uint32_t *pix, int sw, int sh, int cw, int ch) {
     if (cw <= 0 || ch <= 0) return;
     static bool once; if (!once && getenv("GFX_DEBUG")) { once = true; fprintf(stderr, "[gfx] filtro %d proporcao %d inteira %d area %dx%d\n", g_gfx.filter, g_gfx.aspect, g_gfx.integer, cw, ch); }
@@ -165,6 +200,25 @@ void gfx_paint(HDC dc, const uint32_t *pix, int sw, int sh, int cw, int ch) {
     SetDIBitsToDevice(dc, x, y, w, h, 0, 0, 0, h, out.data(), &bi, DIB_RGB_COLORS);
 }
 
+#else
+// Scale an RGB framebuffer for a Linux software presentation surface.
+bool gfx_scale_rgb(const uint32_t* src, int sw, int sh, uint32_t* dst, int w, int h) {
+    if (!src || !dst || sw <= 0 || sh <= 0 || w <= 0 || h <= 0) return false;
+    if (g_gfx.filter == GFX_FILTER_NEAREST || sw == 1 || sh == 1) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                dst[size_t(y) * w + x] = src[(size_t(y) * sh / h) * sw + size_t(x) * sw / w];
+    } else {
+        Axis ax, ay;
+        make_axis(ax, w, sw, g_gfx.filter);
+        make_axis(ay, h, sh, g_gfx.filter);
+        ScaleCtx ctx = {src, dst, w, sw, &ax, &ay};
+        raster_parallel(0, h, scale_band, &ctx);
+    }
+    return true;
+}
+
+#endif
 /* ---- the options as choices, for the in-game Graphics screen (gfx_options.h) ---- */
 #include "gfx_options.h"
 #include "hdfont.h"

@@ -7,8 +7,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# The portable configuration deliberately does not enable a native runtime.
-# Until the Win32 backend is ported, only a Windows-target compiler builds it.
+option(TF_BUILD_LINUX_RUNTIME "Build native Linux x86-64 software runtime" OFF)
 option(TF_BUILD_WINDOWS_RUNTIME "Build the existing Windows runtime executable" OFF)
 include(CTest)
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
@@ -118,6 +117,44 @@ if(TF_BUILD_PLATFORM_TESTS)
             COMMAND tf_platform_test "$<TARGET_FILE:tf_platform_fixture>")
         set_tests_properties(platform_services PROPERTIES ENVIRONMENT "TF_INI=portable-test.ini")
     endif()
+endif()
+
+if(TF_BUILD_LINUX_RUNTIME)
+    if(TF_BUILD_WINDOWS_RUNTIME OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"
+        OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+        message(FATAL_ERROR "linux-elf requires Linux x86-64")
+    endif()
+    enable_language(CXX)
+    find_package(Threads REQUIRED)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(HOST_LIBS REQUIRED IMPORTED_TARGET
+        sdl2>=2.0.14 freetype2 gdk-pixbuf-2.0 gobject-2.0 libavcodec>=59 libavutil>=57)
+    file(GLOB sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/runtime/*/*.cpp")
+    list(FILTER sources EXCLUDE REGEX "/(gpu_d3d11|gpu_vulkan|dark_ui|menu)[.]cpp$")
+    add_library(tf_linux_objects OBJECT ${sources} decomp/decomp.cpp)
+    target_compile_definitions(tf_linux_objects PUBLIC PSP_TRACE TF_LINUX_SOFTWARE)
+    target_include_directories(tf_linux_objects PUBLIC
+        runtime runtime/core runtime/hle runtime/gpu runtime/ui runtime/audio runtime/mods)
+    target_link_libraries(tf_linux_objects PUBLIC Threads::Threads PkgConfig::HOST_LIBS ${CMAKE_DL_LIBS})
+    target_compile_options(tf_linux_objects PRIVATE -ffunction-sections -fdata-sections)
+    add_executable(TagForceRecomp $<TARGET_OBJECTS:tf_linux_objects>)
+    target_link_libraries(TagForceRecomp PRIVATE Threads::Threads PkgConfig::HOST_LIBS ${CMAKE_DL_LIBS})
+    set_target_properties(TagForceRecomp PROPERTIES LINKER_LANGUAGE CXX)
+    if(BUILD_TESTING)
+        add_executable(tf_video_test tools/build/test_linux_video.cpp
+            runtime/ui/display.cpp runtime/ui/input_generic.cpp runtime/ui/text_input.cpp
+            runtime/ui/modbox.cpp runtime/gpu/imgio.cpp
+            runtime/gpu/gfx.cpp runtime/gpu/raster_pool.cpp runtime/hle/hle_font.cpp
+            runtime/core/host.cpp runtime/core/platform_memory.cpp runtime/gpu/hdfont.cpp runtime/core/util.cpp)
+        target_compile_definitions(tf_video_test PRIVATE PSP_TRACE TF_LINUX_SOFTWARE)
+        target_include_directories(tf_video_test PRIVATE runtime runtime/core runtime/hle runtime/gpu runtime/ui runtime/audio runtime/mods)
+        target_compile_options(tf_video_test PRIVATE -ffunction-sections -fdata-sections)
+        target_link_options(tf_video_test PRIVATE -Wl,--gc-sections)
+        target_link_libraries(tf_video_test PRIVATE Threads::Threads PkgConfig::HOST_LIBS ${CMAKE_DL_LIBS})
+        add_test(NAME linux_video COMMAND tf_video_test)
+        add_test(NAME linux_cli COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build/test_linux_cli.py" "$<TARGET_FILE:TagForceRecomp>")
+    endif()
+    return()
 endif()
 
 if(NOT TF_BUILD_WINDOWS_RUNTIME)

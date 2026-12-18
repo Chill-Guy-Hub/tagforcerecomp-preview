@@ -1,9 +1,34 @@
 # CMake portability foundation
 
-This is an experimental second build entry point. The legacy build and packaging
-scripts remain the supported route to a playable package. This change only
-builds the existing Windows runtime or runs portable tooling checks. It does
-not provide a native Linux or macOS runtime.
+The native Linux x86-64 build uses SDL2 software presentation. Windows uses
+the existing native GUI and graphics backends. Runtime packaging is separate.
+
+## Linux ELF
+
+Install CMake 3.21+, Ninja, pkg-config, Python 3, a C++17 compiler and
+development packages for SDL2, FreeType, GdkPixbuf, GObject and FFmpeg.
+The font test needs DejaVu Sans or a readable TrueType file in TF_FONT.
+Set TF_FONT_CJK to a suitable Japanese font file if needed.
+
+```sh
+./build.sh elf -j 4 --test
+build/linux-elf/TagForceRecomp --help
+build/linux-elf/TagForceRecomp --install /path/to/your.iso /path/to/empty-directory
+build/linux-elf/TagForceRecomp --verify /path/to/your.iso /path/to/empty-directory
+```
+
+The Linux CLI resolves relative paths against the working directory. Start
+with a new installation directory. The installer will reject nonempty ones.
+The native tests use synthetic data, SDL dummy video and a virtual joystick.
+Actual gameplay is unverified. The build does not package translator scripts,
+the TinyCC runtime, installed data or proprietary assets. To try --data,
+supply the compatible native TinyCC tree and translator files next to the
+executable as described below. The base registration unit is included.
+Optional decomp swap modules are excluded from this experimental preset.
+The Linux backend currently uses a terminal picker, software display and
+in-game text input. It lacks the full Windows launcher, hotkey, diagnostics
+and capture interfaces. Vulkan is not enabled. The Windows-only D3D11,
+theme and menu units are excluded.
 
 ## Simple build entry points
 
@@ -13,10 +38,10 @@ output target, independently of the host:
 | Target | Windows command | Linux/macOS command | Status |
 | --- | --- | --- | --- |
 | Windows executable | `build.bat exe` | `./build.sh exe` | Implemented (cross compiler required outside Windows) |
-| Linux ELF | `build.bat elf` | `./build.sh elf` | Not yet ported |
+| Linux ELF | Requires Linux host | `./build.sh elf` | Experimental x86-64 software backend |
 | WebAssembly | `build.bat wasm` | `./build.sh wasm` | Not yet ported |
 | macOS Mach-O | `build.bat macho` | `./build.sh macho` | Not yet ported |
-| Local native executable | `build.bat native` | `./build.sh native` | Windows for now |
+| Local native executable | `build.bat native` | `./build.sh native` | Windows and Linux x86-64 |
 | Tooling checks | `build.bat checks` | `./build.sh checks` | Portable |
 
 Omitting the target selects `native`. The two wrappers share one Python
@@ -62,7 +87,7 @@ ctest --preset windows-ucrt
 ```
 
 The executable is built in `build/windows-ucrt/`; it is not a release package.
-The runtime target is still Windows-only.
+The windows-ucrt preset targets Windows.
 
 ## Cross-compiling the Windows executable
 
@@ -117,8 +142,7 @@ UTF-8 paths, executable directory discovery, and the configuration override.
 Windows runtime builds also enable these tests; Windows cross builds do not
 execute target-native tests on the build host.
 
-This is a runtime dependency migration, not an ELF or WebAssembly application
-build. Win32 display, audio output, coroutine scheduling, other library
+The platform-checks preset only exercises individual components. Win32 display, audio output, coroutine scheduling, other library
 loaders and runtime compilation remain separate portability work. Browser
 WebAssembly additionally requires a strategy for static or side-module
 libraries and executable-directory semantics.

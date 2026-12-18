@@ -12,8 +12,29 @@
 #include "hle.h"
 #include "mods.h"
 #include "util.h"
+#ifndef __linux__
 #include <windows.h>
 #include <shellapi.h>
+#else
+#include "linux_files.h"
+#include <cstring>
+#include <cwctype>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <thread>
+#define _wfopen linux_files::open
+#define _stricmp strcasecmp
+#define _wcsicmp wcscasecmp
+#define GetPrivateProfileIntW linux_files::read_int
+#define WritePrivateProfileStringW linux_files::write_value
+namespace fs = std::filesystem;
+static bool move_mod(const wchar_t* a, const wchar_t* b) {
+    return rename(linux_files::path(a).c_str(), linux_files::path(b).c_str()) == 0;
+}
+static void remove_marker(const wchar_t* p) { unlink(linux_files::path(p).c_str()); }
+#define DeleteFileW remove_marker
+#define MoveFileW move_mod
+#endif
 #include <string>
 #include <vector>
 #include <map>
@@ -24,13 +45,23 @@ struct Mod { std::wstring dir, label, detail, texext; std::string name, folder; 
 static std::vector<Mod> g_mods;
 static std::map<uint32_t, ModFile> g_by_lba;   /* LBA inicial do arquivo na ISO -> arquivo do mod */
 
+#ifndef __linux__
 static bool exists(const std::wstring &p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+#else
+using linux_files::exists;
+#endif
 /* pasta dos mods: mods/ na pasta de trabalho; TF_MODS_DIR=pasta usa outra (testes/reproducoes: o pacote de texturas tem 2 GB e
  * antes era copiado para cada reproducao) */
 static std::wstring mods_root(void) {
     static std::wstring r; static bool init;
     if (!init) {
+#ifndef __linux__
         init = true; const wchar_t *e = _wgetenv(L"TF_MODS_DIR"); r = e && *e ? e : L"mods";
+#else
+        init = true;
+        const char* base = getenv("TF_MODS_DIR");
+        r = base && *base ? to_wide(base) : L"mods";
+#endif
         for (auto &ch : r) if (ch == L'/') ch = L'\\';
         while (r.size() > 1 && (r.back() == L'\\' || r.back() == L'/')) r.pop_back();
     }
@@ -54,6 +85,7 @@ static void read_meta(Mod &m, std::string *author, std::string *version) {   /* 
 }
 /* arquivos do mod, recursivo; rel = caminho relativo com '/' */
 static void walk(const std::wstring &base, const std::wstring &rel, std::vector<std::pair<std::wstring, uint64_t>> &out) {
+#ifndef __linux__
     WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((base + L"\\" + rel + (rel.empty() ? L"*" : L"\\*")).c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return;
     do {
@@ -63,6 +95,22 @@ static void walk(const std::wstring &base, const std::wstring &rel, std::vector<
         else out.push_back({r, ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow});
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+#else
+    std::error_code ec;
+    auto directory = linux_files::path(base) / linux_files::path(rel);
+    for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->is_symlink(ec) || ec) continue;
+        auto name = to_wide(it->path().filename().string());
+        if (name.empty()) continue;
+        auto child = rel.empty() ? name : rel + L"\\" + name;
+        if (it->is_directory(ec)) walk(base, child, out);
+        else if (it->is_regular_file(ec)) {
+            auto bytes = it->file_size(ec);
+            if (!ec) out.emplace_back(child, bytes);
+        }
+    }
+#endif
+
 }
 
 /* Ordem de prioridade: mods/load_order.txt, uma pasta por linha, da MENOR para a MAIOR prioridade (quem vem depois vence em
@@ -91,12 +139,19 @@ static void write_order_file(const std::wstring &root, const std::vector<std::st
 }
 /* pastas de root em ordem de prioridade (baixa -> alta) */
 static std::vector<std::string> ordered_folders(const std::wstring &root) {
+#ifndef __linux__
     WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
     std::vector<std::wstring> dirs;
     if (h != INVALID_HANDLE_VALUE) {
         do { std::wstring n = fd.cFileName; if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n != L"." && n != L"..") dirs.push_back(n); } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
+#else
+    std::vector<std::wstring> dirs;
+    std::error_code ec;
+    for (fs::directory_iterator it(linux_files::path(root), ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_directory(ec) && !it->is_symlink(ec)) dirs.push_back(to_wide(it->path().filename().string()));
+#endif
     std::sort(dirs.begin(), dirs.end(), [](const std::wstring &a, const std::wstring &b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
     std::vector<std::string> alpha, packs, out, listed = read_order_file(root);
     for (auto &d : dirs) { std::string n = to_utf8(d); if (is_retired_folder(n)) continue; (is_pack_folder(n) ? packs : alpha).push_back(n); }
@@ -261,7 +316,12 @@ void mods_set_enabled(int i, bool on) {
 void mods_open_folder(void) {
     std::wstring root = mods_root();
     if (!exists(root)) {
+#ifndef __linux__
         CreateDirectoryW(root.c_str(), nullptr);
+#else
+        std::error_code ec;
+        fs::create_directories(linux_files::path(root), ec);
+#endif
         if (FILE *f = _wfopen((root + L"\\README.txt").c_str(), L"wb")) {
             fputs("Tag Force Recomp mods\r\n\r\n"
                   "Each mod is a folder in here. Its files go at the same path they have on the ISO, for example:\r\n"
@@ -274,8 +334,18 @@ void mods_open_folder(void) {
             fclose(f);
         }
     }
+#ifndef __linux__
     wchar_t full[MAX_PATH]; GetFullPathNameW(root.c_str(), MAX_PATH, full, nullptr);
     ShellExecuteW(nullptr, L"open", full, nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    std::string folder = fs::absolute(linux_files::path(root)).string();
+    char command[] = "xdg-open";
+    char* args[] = {command, folder.data(), nullptr};
+    pid_t pid;
+    if (posix_spawnp(&pid, command, nullptr, nullptr, args, environ) == 0)
+        std::thread([pid] { while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {} }).detach();
+#endif
+
 }
 
 /* pastas de texturas substitutas dos mods ligados: mods/<Mod>/textures e/ou a pasta externa de "textures=" no mod.txt (texrepl.cpp) */
@@ -283,10 +353,17 @@ void mods_open_folder(void) {
 void mods_movie_hd_files(std::vector<std::wstring> &out) {
     for (auto &m : g_mods) {
         if (!m.enabled) continue;
+#ifndef __linux__
         WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((m.dir + L"\\movie\\*.h264").c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) continue;
         do out.push_back(m.dir + L"\\movie\\" + fd.cFileName); while (FindNextFileW(h, &fd));
         FindClose(h);
+#else
+        std::error_code ec;
+        for (fs::directory_iterator it(linux_files::path(m.dir) / "movie", ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(ec) && linux_files::equal(it->path().extension().string(), ".h264"))
+                out.push_back(to_wide(it->path().string()));
+#endif
     }
 }
 bool mods_enabled_has_file(const char *relative) {

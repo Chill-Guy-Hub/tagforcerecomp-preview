@@ -12,7 +12,9 @@
 #include "ctl.h"
 #include "hle.h"
 #include "savestate.h"
-#include <windows.h>
+#include <chrono>
+#include <thread>
+#include <filesystem>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,17 +31,23 @@ static uint32_t g_analog = 0x8080;   /* ly << 8 | lx, 128 = centre */
 uint32_t ctl_analog(void) { return g_analog; }
 const char *ctl_shot_path(void) { return g_shot_pending ? g_shot.c_str() : nullptr; }
 
+static void publish_reply(const std::string& tmp, const std::string& final) {
+    std::error_code ec;
+    std::filesystem::rename(tmp, final, ec);
+    if (ec) std::fprintf(stderr, "[ctl] %s\n", ec.message().c_str());
+}
+
 static void reply(const std::string &id, uint64_t frame, const std::string &txt) {
     std::string tmp = std::string(dir()) + "/resp.tmp", fin = std::string(dir()) + "/resp.txt";
     if (FILE *f = fopen(tmp.c_str(), "wb")) {
         fprintf(f, "%s ok %llu%s%s", id.c_str(), (unsigned long long)frame, txt.empty() ? "" : " ", txt.c_str());
         fclose(f);
-        MoveFileExA(tmp.c_str(), fin.c_str(), MOVEFILE_REPLACE_EXISTING);
+        publish_reply(tmp, fin);
     }
 }
 static void reply_err(const std::string &id, const char *why) {
     std::string tmp = std::string(dir()) + "/resp.tmp", fin = std::string(dir()) + "/resp.txt";
-    if (FILE *f = fopen(tmp.c_str(), "wb")) { fprintf(f, "%s erro %s", id.c_str(), why); fclose(f); MoveFileExA(tmp.c_str(), fin.c_str(), MOVEFILE_REPLACE_EXISTING); }
+    if (FILE *f = fopen(tmp.c_str(), "wb")) { fprintf(f, "%s erro %s", id.c_str(), why); fclose(f); publish_reply(tmp, fin); }
 }
 
 bool ctl_frame(uint64_t frame) {
@@ -50,9 +58,9 @@ bool ctl_frame(uint64_t frame) {
     std::string cmdf = std::string(dir()) + "/cmd.txt";
     for (;;) {
         FILE *f = fopen(cmdf.c_str(), "rb");
-        if (!f) { Sleep(2); continue; }
+        if (!f) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); continue; }
         char line[4096]; size_t n = fread(line, 1, sizeof line - 1, f); fclose(f); line[n] = 0;
-        DeleteFileA(cmdf.c_str());
+        std::remove(cmdf.c_str());
         char id[64] = "", cmd[32] = ""; int off = 0;
         if (sscanf(line, "%63s %31s%n", id, cmd, &off) < 2) continue;
         const char *args = line + off;

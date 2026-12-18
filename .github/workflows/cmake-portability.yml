@@ -59,6 +59,17 @@ jobs:
           cmake --build --preset platform-checks
           ctest --preset platform-checks
 
+  linux-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev libfreetype-dev libgdk-pixbuf-2.0-dev libavcodec-dev libavutil-dev fonts-dejavu-core
+      - name: Build and test Linux software runtime
+        run: ./build.sh elf -j 2 --test
+
   windows-runtime:
     runs-on: windows-latest
     defaults:

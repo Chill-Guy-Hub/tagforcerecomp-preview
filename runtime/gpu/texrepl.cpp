@@ -7,8 +7,51 @@
 #include "bc7.h"
 #include "mods.h"
 #include "util.h"
+#ifndef __linux__
 #include <windows.h>
 #include <winioctl.h>
+#else
+#include "linux_files.h"
+#include <thread>
+#include <condition_variable>
+#include <chrono>
+#include <cstring>
+#include <atomic>
+namespace fs = std::filesystem;
+using CRITICAL_SECTION = std::recursive_mutex;
+static void EnterCriticalSection(CRITICAL_SECTION* m) { m->lock(); }
+static void LeaveCriticalSection(CRITICAL_SECTION* m) { m->unlock(); }
+static uint64_t GetTickCount64() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+struct TextureWake {
+    std::mutex lock;
+    std::condition_variable cv;
+    bool wake = false;
+    std::atomic<bool> stop{false};
+};
+using HANDLE = TextureWake;
+static void SetEvent(TextureWake& e) {
+    std::lock_guard<std::mutex> guard(e.lock);
+    e.wake = true;
+    e.cv.notify_one();
+}
+static int GetFileAttributesW(const wchar_t* name) { return linux_files::exists(name) ? 0 : -1; }
+constexpr int INVALID_FILE_ATTRIBUTES = -1;
+static bool DeleteFileW(const wchar_t* name) { return unlink(linux_files::path(name).c_str()) == 0; }
+static void CreateDirectoryW(const wchar_t* name, std::nullptr_t) {
+    std::error_code ec;
+    fs::create_directories(linux_files::path(name), ec);
+}
+static bool MoveFileExW(const wchar_t* from, const wchar_t* to, int) {
+    return rename(linux_files::path(from).c_str(), linux_files::path(to).c_str()) == 0;
+}
+constexpr int MOVEFILE_REPLACE_EXISTING = 1;
+#define _wfopen linux_files::open
+#define GetPrivateProfileIntW linux_files::read_int
+#define _wcsicmp wcscasecmp
+#endif
 #include <atomic>
 #include <unordered_map>
 #include <unordered_set>
@@ -59,8 +102,13 @@ static std::unordered_map<uint32_t, RamEnt> g_ram; static uint64_t g_ram_bytes, 
 static std::deque<uint32_t> g_pre_ready;   /* pre-carregadas prontas na RAM, na ordem da lista (mais recentes primeiro), para subir para a GPU */
 /* RAM cache of the decoded substitutes: 1024 MB, but at most 1/8 of the installed RAM (4 GB machines get 512 MB) */
 static uint64_t ram_budget_default(void) {
+#ifndef __linux__
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
     return std::max<uint64_t>(256, std::min<uint64_t>(1024, ms.ullTotalPhys >> 23));
+#else
+    auto pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
+    return pages <= 0 || size <= 0 ? 256 : std::clamp<uint64_t>((uint64_t(pages)*size)>>23,256,1024);
+#endif
 }
 static const uint64_t g_ram_budget = (uint64_t)(getenv("TF_TEX_RAM_MB") ? atoll(getenv("TF_TEX_RAM_MB")) : (long long)ram_budget_default()) << 20;
 static void ram_put(uint32_t hash, const std::shared_ptr<TexReplImg> &img, const std::wstring &path, uint64_t last) {   /* sob g_cs; last = 0: pre-carga (sai primeiro) */
@@ -81,14 +129,26 @@ static void ram_put(uint32_t hash, const std::shared_ptr<TexReplImg> &img, const
 static const uint64_t g_disk_budget = (uint64_t)(getenv("TF_TEX_DISK_MB") ? atoll(getenv("TF_TEX_DISK_MB")) : 8192ll) << 20;
 static bool g_bc_on = g_disk_budget && !(getenv("TF_TEX_BC7") && atoi(getenv("TF_TEX_BC7")) == 0);
 static std::wstring g_cdir = getenv("TF_TEX_CACHE_DIR") ? to_wide(getenv("TF_TEX_CACHE_DIR")) : std::wstring(L"texcache");
+#ifndef __linux__
 static volatile LONG64 g_disk_bytes;   /* tamanho atual do cache em disco (aproximado; disk_trim mede ao iniciar) */
+#else
+static std::atomic<int64_t> g_disk_bytes{0};
+#endif
 struct DiskHdr { uint32_t magic, w, h, levels, sig, pad[3]; };
 static const uint32_t DISK_MAGIC = 0x37425854u;   /* "TXB7" */
 static bool disk_key(const std::wstring &png, std::wstring &out) {
+#ifndef __linux__
     WIN32_FILE_ATTRIBUTE_DATA fa; if (!GetFileAttributesExW(png.c_str(), GetFileExInfoStandard, &fa)) return false;
     std::wstring low = png; for (auto &ch : low) ch = ch == L'/' ? L'\\' : (wchar_t)towlower(ch);
     const size_t k0 = low.rfind(L"\\textures\\"); const std::wstring rel = k0 == std::wstring::npos ? low : low.substr(k0 + 10);
     std::string k = to_utf8(rel) + "|" + std::to_string(((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow) + "|" + std::to_string(((uint64_t)fa.ftLastWriteTime.dwHighDateTime << 32) | fa.ftLastWriteTime.dwLowDateTime);
+#else
+    auto path = linux_files::path(png);
+    struct stat st{};
+    if (stat(path.c_str(), &st)) return false;
+    auto k = path.string() + "|" + std::to_string(st.st_size) + "|" +
+        std::to_string(st.st_mtim.tv_sec) + "|" + std::to_string(st.st_mtim.tv_nsec);
+#endif
     wchar_t n[40]; swprintf(n, 40, L"/%016llx.bc7", (unsigned long long)xxh64(k.data(), k.size(), 0x7E8C4Cull)); out = g_cdir + n; return true;
 }
 static bool disk_read(const std::wstring &cf, TexReplImg &img) {
@@ -102,12 +162,22 @@ static bool disk_read(const std::wstring &cf, TexReplImg &img) {
 }
 static void disk_write(const std::wstring &cf, const TexReplImg &img) {
     CreateDirectoryW(g_cdir.c_str(), nullptr);
+#ifndef __linux__
     std::wstring tmp = cf + L".tmp" + std::to_wstring(GetCurrentThreadId());
+#else
+    auto tmp = cf + L".tmp." + std::to_wstring(getpid()) + L"." +
+        std::to_wstring(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+#endif
     if (FILE *f = _wfopen(tmp.c_str(), L"wb")) {
         DiskHdr hd = {DISK_MAGIC, (uint32_t)img.w, (uint32_t)img.h, (uint32_t)img.levels, img.sig, {0, 0, 0}};
         bool ok = fwrite(&hd, sizeof hd, 1, f) == 1 && fwrite(img.bc.data(), 1, img.bc.size(), f) == img.bc.size();
         fclose(f);
+#ifndef __linux__
         if (ok && MoveFileExW(tmp.c_str(), cf.c_str(), MOVEFILE_REPLACE_EXISTING)) InterlockedAdd64(&g_disk_bytes, (LONG64)(sizeof hd + img.bc.size())); else DeleteFileW(tmp.c_str());
+#else
+        if (ok && MoveFileExW(tmp.c_str(), cf.c_str(), 1)) g_disk_bytes += sizeof hd + img.bc.size();
+        else DeleteFileW(tmp.c_str());
+#endif
     }
 }
 static bool bc_fits(int w, int h) { return g_bc_on && !(w & 3) && !(h & 3) && (uint64_t)w * h >= 128 * 128; }   /* pequenas decodificam rapido: nao vale o disco */
@@ -137,6 +207,7 @@ static std::shared_ptr<TexReplImg> compress(const TexReplImg &src) {
 }
 static void disk_trim(void) {   /* mantem o cache dentro do limite (apaga os mais antigos) */
     if (!g_disk_budget) return;
+#ifndef __linux__
     struct F { std::wstring p; uint64_t t, sz; }; std::vector<F> v; uint64_t total = 0;
     WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((g_cdir + L"/*").c_str(), &fd); if (h == INVALID_HANDLE_VALUE) return;
     do { if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue; uint64_t sz = ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
@@ -149,6 +220,27 @@ static void disk_trim(void) {   /* mantem o cache dentro do limite (apaga os mai
         for (auto &f : v) { if (total <= g_disk_budget * 9 / 10) break; if (DeleteFileW(f.p.c_str())) total -= f.sz; }
     }
     g_disk_bytes = (LONG64)total;
+#else
+    std::vector<std::pair<fs::file_time_type, fs::path>> files;
+    uint64_t bytes = 0;
+    std::error_code ec;
+    for (fs::directory_iterator it(linux_files::path(g_cdir), ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().extension() != ".bc7" || !it->is_regular_file(ec)) continue;
+        auto size = it->file_size(ec);
+        if (ec) continue;
+        auto timestamp = it->last_write_time(ec);
+        if (ec) continue;
+        files.emplace_back(timestamp, it->path());
+        bytes += size;
+    }
+    std::sort(files.begin(), files.end());
+    for (auto& f : files) {
+        if (bytes <= g_disk_budget) break;
+        auto size = fs::file_size(f.second, ec);
+        if (!ec && fs::remove(f.second, ec)) bytes -= std::min<uint64_t>(bytes,size);
+    }
+    g_disk_bytes = bytes;
+#endif
 }
 static bool choose(Job &j, std::shared_ptr<TexReplImg> &o, bool *todo) {   /* j.path = PNG escolhido */
     std::vector<std::shared_ptr<TexReplImg>> imgs(j.cands.size()); std::vector<char> td(j.cands.size(), 0); int best = 0; long long bd = -1;
@@ -197,7 +289,16 @@ static void queue_compress(uint32_t hash, const std::wstring &path, const std::s
 /* the drive holding the cache is nearly full (< 4 GB free): stop adding files (checked at most every 20 s) */
 static bool disk_low(void) {
     static uint64_t last; static bool low; const uint64_t now = GetTickCount64();
+#ifndef __linux__
     if (now - last > 20000) { last = now; ULARGE_INTEGER fr; low = GetDiskFreeSpaceExW(nullptr, &fr, nullptr, nullptr) && (fr.QuadPart >> 30) < 4; }
+#else
+    if (now - last > 20000) {
+        std::error_code ec;
+        auto space = fs::space(linux_files::path(g_cdir), ec);
+        low = !ec && (space.available >> 30) < 4;
+        last = now;
+    }
+#endif
     return low;
 }
 static void run_bg(Job &j, uint32_t gen) {
@@ -223,10 +324,23 @@ static void run_bg(Job &j, uint32_t gen) {
         fprintf(stderr, "[texturas] cache em disco cheio (%llu MB): parei de comprimir o pacote em segundo plano\n", (unsigned long long)(g_disk_bytes >> 20)); }
     LeaveCriticalSection(&g_cs);
 }
+#ifndef __linux__
 static DWORD WINAPI loader(LPVOID) {
     for (;;) {
         WaitForSingleObject(g_ev, INFINITE);
+#else
+static int loader(void*) {
+    for (;;) {
+        std::unique_lock<std::mutex> lock(g_ev.lock);
+        g_ev.cv.wait_for(lock, std::chrono::seconds(1), []{ return g_ev.wake || g_ev.stop.load(); });
+        if (g_ev.stop) return 0;
+        g_ev.wake = false;
+        lock.unlock();
+#endif
         for (;;) {
+#ifdef __linux__
+            if (g_ev.stop) return 0;
+#endif
             Job j; EnterCriticalSection(&g_cs);
             uint64_t now = GetTickCount64();
             /* descarta o que ninguem pede ha 3 s (a cena mudou) e libera prontas que ninguem consumiu ha 30 s; o resto sai do mais recente para o mais antigo */
@@ -241,9 +355,13 @@ static DWORD WINAPI loader(LPVOID) {
                 j = std::move(g_bgq.front()); g_bgq.pop_front(); g_bg_run++; const uint32_t gen = g_gen;
                 if (!g_bgq.empty() && g_bg_run < g_bg_max) SetEvent(g_ev);
                 LeaveCriticalSection(&g_cs);
+#ifndef __linux__
                 SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);   /* CPU, disco e memoria em prioridade de fundo */
+#endif
                 run_bg(j, gen);
+#ifndef __linux__
                 SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
                 EnterCriticalSection(&g_cs); g_bg_run--; LeaveCriticalSection(&g_cs);
                 continue;
             }
@@ -325,6 +443,7 @@ static void build_mips(TexReplImg &img) {   /* mesmos tamanhos do Vulkan (max(1,
 /* Cold-open warm-up. The first open of each cache file costs ~5 ms (real-time antivirus scan / metadata), reading it only ~0.3 ms; a re-open is ~0.25 ms and
  * parallel first opens are ~5x faster. A new scene asks for ~24 textures one by one on the game thread (~130 ms: an audio gap). So a few background threads
  * open every cached .bc7 once after the start (low priority, I/O included); by the first duel the opens are warm. */
+#ifndef __linux__
 static bool cache_on_hdd(void) {   /* the drive of the working folder has a seek penalty (spinning disk): parallel opens would only make the heads thrash */
     wchar_t cwd[MAX_PATH]; if (!GetCurrentDirectoryW(MAX_PATH, cwd) || cwd[1] != L':') return false;
     wchar_t vol[8] = {L'\\', L'\\', L'.', L'\\', cwd[0], L':', 0};
@@ -352,17 +471,41 @@ static DWORD WINAPI warm_cache(LPVOID) {
     fprintf(stderr, "[texturas] cache BC7 aquecido: %zu arquivo(s) abertos em %llu ms (%d thread(s) de fundo)%c", files.size(), (unsigned long long)(GetTickCount64() - t0), nt, 10);
     return 0;
 }
+#else
+struct TexturePool {
+    std::vector<std::thread> threads;
+    ~TexturePool() {
+        { std::lock_guard<std::mutex> lock(g_ev.lock); g_ev.stop = true; }
+        g_ev.cv.notify_all();
+        for (auto& t : threads) t.join();
+    }
+};
+#endif
 static int g_nthreads;
 static void start_loaders(void) {   /* varias threads de leitura (nucleos - 2, de 2 a 8; TF_TEX_THREADS) */
     if (g_ready_up) return;
+#ifndef __linux__
     InitializeCriticalSection(&g_cs); InitializeCriticalSection(&g_sigcs); g_ev = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     SYSTEM_INFO si; GetSystemInfo(&si); int n = std::max(2, std::min(8, (int)si.dwNumberOfProcessors - 2));
+#else
+    static TexturePool pool;
+    int n = std::clamp(int(std::thread::hardware_concurrency()) - 2, 2, 8);
+#endif
     if (const char *e = getenv("TF_TEX_THREADS")) n = std::max(1, std::min(16, atoi(e)));
+#ifndef __linux__
     for (int i = 0; i < n; i++) { HANDLE t = CreateThread(nullptr, 0, loader, nullptr, 0, nullptr); if (t) { SetThreadPriority(t, THREAD_PRIORITY_BELOW_NORMAL); CloseHandle(t); g_nthreads++; } }
+#else
+    for (int i=0; i<n; ++i) {
+        try { pool.threads.emplace_back(loader, nullptr); ++g_nthreads; }
+        catch (const std::system_error&) { break; }
+    }
+#endif
     g_bg_max = std::max(1, std::min(2, g_nthreads / 2));
     g_bg_from = GetTickCount64() + 30000;
+#ifndef __linux__
     CreateThread(nullptr, 0, [](LPVOID) -> DWORD { Sleep(30500); SetEvent(g_ev); return 0; }, nullptr, 0, nullptr);   /* acorda a fila de fundo quando a espera acaba */   /* 2 no maximo: com 4 a 1a execucao (pacote inteiro) atrasava o jogo (sessao 192436: quadros chegando em 11-20 ms em vez de ~5) */
     if (g_bc_on && !getenv("TF_TEX_NO_WARM")) CreateThread(nullptr, 0, warm_cache, nullptr, 0, nullptr);
+#endif
     g_ready_up = true; g_ready_any = true;
 }
 static void add_dir_ini(const std::wstring &dir, const std::wstring &ini, size_t *count) {
@@ -387,10 +530,18 @@ static void add_dir_ini(const std::wstring &dir, const std::wstring &ini, size_t
     fclose(f);
 }
 static void scan_pngs(const std::wstring &dir, size_t *count) {   /* sem textures.ini: <hash8>.png ou <chave24>.png em qualquer subpasta */
+#ifndef __linux__
     WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd); if (h == INVALID_HANDLE_VALUE) return;
     do {
         std::wstring n = fd.cFileName; if (n == L"." || n == L"..") continue;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { scan_pngs(dir + L"\\" + n, count); continue; }
+#else
+    std::error_code ec;
+    for (fs::directory_iterator it(linux_files::path(dir), ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->is_symlink(ec)) continue;
+        auto n = to_wide(it->path().filename().string());
+        if (it->is_directory(ec)) { scan_pngs(to_wide(it->path().string()),count); continue; }
+#endif
         if (n.size() < 5 || _wcsicmp(n.c_str() + n.size() - 4, L".png") != 0) continue;
         std::string s = to_utf8(n.substr(0, n.size() - 4));
         Entry e; e.path = dir + L"\\" + n; e.low = 0xffffffffu; uint32_t key;
@@ -398,8 +549,12 @@ static void scan_pngs(const std::wstring &dir, size_t *count) {   /* sem texture
         else if (s.size() == 24 && is_hex(s, 0, 24)) { key = hex32(s, 16); e.low = hex32(s, 8); }
         else continue;
         g_idx[key].assign(1, e); ++*count;
+#ifndef __linux__
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+#else
+    }
+#endif
 }
 /* o pacote inteiro na fila de fundo: cada PNG que ainda nao esta no cache em disco vira BC7 aos poucos (TF_TEX_BC7_FUNDO=0 desliga) */
 static void queue_pack(void) {
@@ -427,6 +582,7 @@ bool texrepl_prewarm(const wchar_t *pack_dir, const wchar_t *app_dir, int card_s
     for (auto &kv : g_idx) for (auto &en : kv.second) if (seen.insert(en.path).second) { std::wstring cf; if (disk_key(en.path, cf) && GetFileAttributesW(cf.c_str()) == INVALID_FILE_ATTRIBUTES) pc.files.push_back(en.path); }
     g_idx.clear();
     const size_t total = pc.files.size(); if (!total) return true;
+#ifndef __linux__
     SYSTEM_INFO si; GetSystemInfo(&si); const int nt = std::max(1, std::min(16, (int)si.dwNumberOfProcessors - 1));
     static std::atomic<int> live; live = nt;
     for (int i = 0; i < nt; i++) CreateThread(nullptr, 0, [](LPVOID p) -> DWORD {
@@ -445,6 +601,18 @@ bool texrepl_prewarm(const wchar_t *pack_dir, const wchar_t *app_dir, int card_s
         wchar_t m[96]; swprintf(m, 96, L"Preparing textures (%zu of %zu)", std::min(pc.done.load(), total), total);
         if (cb) cb((double)pc.done / (double)total, m, ctx);
     }
+#else
+    for (size_t i=0; i<total; ++i) {
+        std::wstring cf; TexReplImg src;
+        auto name = linux_files::path(pc.files[i]);
+        if (disk_low()) { pc.stop = true; break; }
+        if (disk_key(pc.files[i], cf) && img_load(name.c_str(), &src.w, &src.h, src.px) && bc_fits(src.w,src.h)) {
+            src.sig = texrepl_color(src.px.data(), src.px.size());
+            disk_write(cf, *compress(src));
+        }
+        if (cb) cb(double(i+1)/total, L"Preparing textures", ctx);
+    }
+#endif
     if (pc.stop && err) *err = L"The drive is nearly full: the texture cache was not finished (the game still works).";
     return true;
 }

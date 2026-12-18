@@ -1,11 +1,28 @@
 /* Executavel do runtime: escolhe a ISO (--iso ou janela inicial), carrega o BOOT e roda o jogo. */
+#ifndef __linux__
 #include "dark_ui.h"
+#endif
 #include "hle.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef __linux__
 #include <windows.h>
 #include <shellapi.h>
+#else
+#include "util.h"
+#include <filesystem>
+#include <vector>
+#include <sys/file.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <chrono>
+#include <thread>
+static void show_error(const wchar_t* message) {
+    fprintf(stderr, "%s\n", to_utf8(message).c_str());
+}
+#define tf_msgbox(parent, message, title, flags) show_error(message)
+#endif
 #include <string>
 #include "util.h"
 #include "gameid.h"
@@ -36,6 +53,7 @@ void diag_flush(void);
  * o ms0 de teste e rodam em paralelo de proposito: ficam de fora. */
 static bool acquire_save_lock() {
     if (getenv("TF_KEEP_CWD") || getenv("TF_LOG_DIR")) return true;
+#ifndef __linux__
     wchar_t cwd[MAX_PATH] = L""; GetCurrentDirectoryW(MAX_PATH, cwd);
     uint32_t h = 2166136261u; for (const wchar_t *p = cwd; *p; p++) { h ^= (uint32_t)towlower(*p); h *= 16777619u; }
     wchar_t name[64]; swprintf(name, 64, L"Local\\TagForceRecomp_%08x", h);
@@ -56,22 +74,62 @@ int main() {
     /* saves (ms0/) sempre ao lado do .exe, qualquer que seja a pasta de onde foi aberto. Os testes automaticos usam
      * TF_KEEP_CWD=1 para ficar na pasta atual (ms0/ de teste na raiz do projeto) e nunca tocar no save do jogador. */
     if (!getenv("TF_KEEP_CWD")) { std::wstring d = exe_dir(); if (!d.empty()) SetCurrentDirectoryW(d.c_str()); }
+#else
+    const int fd = open(".tf-save.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) { perror("save lock"); return false; }
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        if (!flock(fd, LOCK_EX | LOCK_NB)) return true;
+        if (errno != EWOULDBLOCK) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    close(fd);
+    fprintf(stderr, "Cannot lock save directory\n");
+    return false;
+}
+
+int main(int argc, char** utf8_args) {
+    if (argc == 2 && std::string(utf8_args[1]) == "--help") {
+        puts("TagForceRecomp Linux x86-64 (experimental software display)\n"
+             "  --install ISO EMPTY_DIRECTORY\n"
+             "  --verify ISO DIRECTORY\n"
+             "  --data DIRECTORY  (requires translator and native TinyCC runtime)");
+        return 0;
+    }
+    std::vector<std::wstring> values;
+    bool prepare_textures = false;
+    for (int i = 0; i < argc; ++i) {
+        values.push_back(to_wide(utf8_args[i]));
+        if (values.back() == L"--prepare-textures") prepare_textures = true;
+    }
+    std::vector<wchar_t*> argv;
+    for (auto& v : values) argv.push_back(v.data());
+#endif
     diag_init();
     std::string iso;
+#ifndef __linux__
     int argc; wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);   /* argv em UTF-16: caminhos com acento */
+#endif
     std::wstring data, cli_iso, cli_dest; int cli = 0;   /* cli: 1 = --install, 2 = --verify (the Portuguese spellings --instalar/--verificar/--dados still work) */
     for (int i = 1; i < argc; i++) {
         if (!wcscmp(argv[i], L"--iso") && i + 1 < argc) iso = to_utf8(argv[++i]);
         else if ((!wcscmp(argv[i], L"--data") || !wcscmp(argv[i], L"--dados")) && i + 1 < argc) data = argv[++i];
         else if ((!wcscmp(argv[i], L"--install") || !wcscmp(argv[i], L"--verify") || !wcscmp(argv[i], L"--instalar") || !wcscmp(argv[i], L"--verificar")) && i + 1 < argc) { cli = argv[i][2] == L'i' ? 1 : 2; cli_iso = argv[++i]; if (i + 1 < argc && wcsncmp(argv[i + 1], L"--", 2)) cli_dest = argv[++i]; }
     }
+#ifndef __linux__
     LocalFree(argv);
     if (const wchar_t *cl = wcsstr(GetCommandLineW(), L"--prepare-textures")) { (void)cl;   /* no window: fills the BC7 cache of mods/EnhancedTextures (the launcher does the same after installing) */
+#else
+    if (prepare_textures) {
+#endif
         std::wstring err; texrepl_prewarm((exe_dir() + L"mods\\EnhancedTextures\\textures").c_str(), exe_dir().c_str(), 0, cli_progress, nullptr, &err);
         if (!err.empty()) fprintf(stderr, "%ls\n", err.c_str());
         diag_flush(); return err.empty() ? 0 : 1;
     }
+#ifndef __linux__
     if (const wchar_t *e = _wgetenv(L"TF_DATA")) if (*e && data.empty()) data = e;   /* testes: usa a pasta instalada */
+#else
+    if (const char* e = getenv("TF_DATA")) if (*e && data.empty()) data = to_wide(e);
+#endif
     if (cli) {   /* sem janela: instala/verifica a pasta jogo/ e sai */
         if (cli_dest.empty()) { std::string gid = game_id_iso(cli_iso); cli_dest = exe_dir() + game_data_dir_name(gid.empty() ? game_id_built() : gid); }
         std::wstring err; bool ok = cli == 1 ? iso_install(cli_iso.c_str(), cli_dest.c_str(), cli_progress, nullptr, &err) : iso_verify(cli_iso.c_str(), cli_dest.c_str(), cli_progress, nullptr, &err);

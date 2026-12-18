@@ -4,12 +4,25 @@
 #include "hooks.h"
 #include "mods.h"
 #include "modbox.h"
+#ifndef __linux__
 #include "dark_ui.h"
+#endif
 #include "hotkeys.h"
 #include "util.h"
 #include "gameid.h"
 #include "../../plugins/sdk/tfmod.h"
+#ifndef __linux__
 #include <windows.h>
+#else
+#include "linux_files.h"
+#include <dlfcn.h>
+using HMODULE = void*;
+constexpr int VK_F1=112, VK_F10=121, VK_F24=135, VK_ESCAPE=27, VK_RETURN=13,
+              VK_SHIFT=16, VK_CONTROL=17, VK_UP=38, VK_DOWN=40, VK_LEFT=37, VK_RIGHT=39,
+              VK_SPACE=32, VK_BACK=8, VK_TAB=9;
+#define GetProcAddress dlsym
+#define FreeLibrary dlclose
+#endif
 #include <algorithm>
 #include <stdarg.h>
 #include <stdio.h>
@@ -116,12 +129,21 @@ static bool plugin_start(Plugin *p, int (*init)(const TfModApi *)) {
 void plugins_load(void) {
     std::vector<std::pair<std::string, std::wstring>> mods; mods_plugin_dirs(mods);
     for (auto &m : mods) {
+#ifndef __linux__
         wchar_t full[MAX_PATH * 2]; const std::wstring rel = m.second + L"\\plugin.dll";
         if (!GetFullPathNameW(rel.c_str(), MAX_PATH * 2, full, nullptr)) continue;   /* caminho absoluto: um relativo seria procurado a partir da pasta do .exe */
         const std::wstring dll = full;
         if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
         HMODULE h = LoadLibraryExW(dll.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);   /* dependencias do plugin: procuradas na pasta dele */
         if (!h) { fprintf(stderr, "[mods] %s: nao consegui carregar plugin.dll (erro %lu)\n", m.first.c_str(), GetLastError()); continue; }
+#else
+        auto directory = std::filesystem::absolute(linux_files::path(m.second));
+        auto library = directory / "plugin.so";
+        if (!std::filesystem::is_regular_file(library)) continue;
+        void* h = dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!h) { fprintf(stderr, "[mods] %s: %s\n", m.first.c_str(), dlerror()); continue; }
+        m.second = to_wide(directory.string() + "/");
+#endif
         {   /* os ganchos usam enderecos de UMA versao do jogo: sem tfmod_game_ids o plugin vale so para a europeia (ULES-00600) */
             const char *const *ids = (const char *const *)(void *)GetProcAddress(h, "tfmod_game_ids");
             const std::string gid = game_id_built();
@@ -147,7 +169,11 @@ std::wstring plugin_toggle_label(int i) {   /* "<titulo>\t<tecla>" */
     if (i < 0 || i >= (int)g_toggles.size()) return L"";
     const Toggle &t = g_toggles[i]; std::wstring s = t.title;
     if (t.vk >= VK_F1 && t.vk <= VK_F24) { wchar_t k[8]; swprintf(k, 8, L"\tF%d", t.vk - VK_F1 + 1); s += k; }
+#ifndef __linux__
     else if (t.vk) { wchar_t k[32] = L""; const UINT sc = MapVirtualKeyW((UINT)t.vk, MAPVK_VK_TO_VSC); if (sc && GetKeyNameTextW((LONG)(sc << 16), k, 32)) { s += L"\t"; s += k; } }
+#else
+    else if (t.vk) s += L"\tKey " + std::to_wstring(t.vk);
+#endif
     return s;
 }
 void plugin_toggle_flip(int i) {

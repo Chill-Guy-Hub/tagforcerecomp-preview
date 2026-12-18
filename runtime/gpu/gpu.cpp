@@ -42,10 +42,17 @@ bool gpu_select(int renderer) { GL;
     if (renderer == GFX_RENDER_D3D11) g_b = &gpu_backend_d3d11;
     else
 #endif
+#ifdef TF_LINUX_SOFTWARE
+    return renderer == GFX_RENDER_SOFTWARE;
+#else
     if (renderer == GFX_RENDER_VULKAN) g_b = &gpu_backend_vulkan;
     else return false;
     return true;
+#endif
 }
+#ifdef TF_LINUX_SOFTWARE
+char g_gpu_prof_tag = 'O';
+#endif
 const char *gpu_backend_name(void) { return g_b ? g_b->name : "nenhum"; }
 bool gpu_init(GpuWindow wnd) { GL; return g_b && g_b->init(wnd); }
 bool gpu_ready(void) { GL; return g_b && g_b->ready(); }

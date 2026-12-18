@@ -6,6 +6,7 @@
  * Reproduzir: copie <sessao>_ms0 para ./ms0 e rode com AUTO_PRESS_FILE=gen/logs/<sessao>.inputs e AUTO_TEXT="nome1|nome2". */
 #include "hle.h"
 #include "util.h"
+#ifndef __linux__
 #include <windows.h>
 #include <stdio.h>
 #include <io.h>
@@ -178,6 +179,62 @@ void diag_start_game(void) {
     CreateThread(nullptr, 0, watchdog_thread, nullptr, 0, nullptr);
     if (tf_lat_debug()) CreateThread(nullptr, 0, monitor_thread, nullptr, 0, nullptr);
 }
+#else
+#include "linux_files.h"
+#include <ctime>
+#include <fcntl.h>
+#include <sys/utsname.h>
+
+volatile uint64_t g_diag_frames;
+volatile int g_diag_paused;
+static std::wstring prefix;
+static FILE* g_inputs;
+static int saved_stderr = -1;
+std::wstring diag_session_prefix() { return prefix; }
+void diag_flush() {
+    if (g_inputs) { fclose(g_inputs); g_inputs = nullptr; }
+    fflush(stderr);
+    if (saved_stderr >= 0) {
+        dup2(saved_stderr, STDERR_FILENO);
+        close(saved_stderr);
+        saved_stderr = -1;
+    }
+}
+void diag_init() {
+    namespace fs = std::filesystem;
+    const auto* override_dir = getenv("TF_LOG_DIR");
+    const auto dir = override_dir && *override_dir ? fs::path(override_dir) : linux_files::path(exe_dir()) / "logs";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec) return;
+    auto now = time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    char stamp[64]{};
+    strftime(stamp, sizeof stamp, "session_%Y%m%d_%H%M%S_", &local);
+    const auto base = (dir / (stamp + std::to_string(getpid()))).string();
+    prefix = to_wide(base);
+    // Keep an interactive terminal visible. Redirect stderr for GUI launches.
+    if (!isatty(STDERR_FILENO)) {
+        int fd = open((base + ".log").c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        if (fd >= 0) {
+            saved_stderr = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3);
+            if (saved_stderr >= 0) dup2(fd, STDERR_FILENO);
+            close(fd);
+        }
+    }
+    struct utsname host{};
+    if (!uname(&host)) fprintf(stderr, "[diag] %s %s %s\n", host.sysname, host.release, host.machine);
+}
+void diag_start_game() {
+    if (prefix.empty()) return;
+    g_inputs = linux_files::open((prefix + L".inputs").c_str(), L"wb");
+    std::error_code ec;
+    namespace fs = std::filesystem;
+    if (fs::exists("ms0", ec))
+        fs::copy("ms0", linux_files::path(prefix + L"_ms0"), fs::copy_options::recursive | fs::copy_options::skip_symlinks, ec);
+}
+#endif
 void diag_record_buttons(uint64_t frame, uint32_t mask) {
     if (!g_inputs) return;
     fprintf(g_inputs, "%llu:%x,", (unsigned long long)frame, mask); fflush(g_inputs);

@@ -6,10 +6,12 @@
  * nova nao fica pronta (1 quadro), o display recebe a anterior. */
 #include "modbox.h"
 #include "gpu.h"
+#ifndef __linux__
 #include "dark_ui.h"
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -20,7 +22,9 @@
 #include <string.h>
 #include <map>
 
+#ifndef __linux__
 namespace G = Gdiplus;
+#endif
 
 struct Panel { std::wstring title; std::vector<std::wstring> lines; uint64_t frame = ~0ull; };
 struct Sprite { const uint32_t *px = nullptr; int w = 0, h = 0; float x = 0, y = 0, dw = 0, dh = 0; int alpha = 255; uint64_t frame = ~0ull;
@@ -56,6 +60,7 @@ void modbox_sprite(uint64_t frame, int id, const uint32_t *rgba, int w, int h, f
 static bool vivo(uint64_t f, uint64_t frame) { return f != ~0ull && frame <= f + 3; }   /* o mod pediu nos ultimos quadros (a logica do jogo roda a 30 fps) */
 
 /* ------------------------------------------------------------------ GDI+: inicio, fontes, texto e formas */
+#ifndef __linux__
 static G::Color cor(uint32_t rgb, int a = 255) { return G::Color((BYTE)a, (BYTE)(rgb >> 16), (BYTE)(rgb >> 8), (BYTE)rgb); }
 /* Segoe UI (e a variante Semibold); sem ela, a sans-serif padrao do sistema. As familias ficam vivas ate o fim (nunca apagadas). */
 static std::unique_ptr<G::Font> fonte(float px, int estilo, bool semi = false) {
@@ -381,6 +386,45 @@ static void render_box(std::vector<uint32_t> &dst, const Cena &c) {
     compor(dst, bmp, px - (int)M, py - (int)M);
 }
 /* sprites (API 5): amostragem bilinear da imagem do plugin no retangulo de destino, com o alfa dela x o alfa do sprite */
+#else
+static inline void misturar(uint32_t &d, uint32_t sr, uint32_t sg, uint32_t sb, uint32_t sa) {
+    const uint32_t da = d >> 24;
+    if (sa == 255 || !da) { d = (sa << 24) | (sb << 16) | (sg << 8) | sr; return; }
+    const uint32_t oa = sa + da * (255 - sa) / 255, ws = sa * 255, wd = da * (255 - sa), q = oa * 255;
+    const uint32_t dr = d & 255, dg = (d >> 8) & 255, db = (d >> 16) & 255;
+    d = (oa << 24) | ((sb * ws + db * wd) / q << 16) | ((sg * ws + dg * wd) / q << 8) | ((sr * ws + dr * wd) / q);
+}
+bool font_hd_glyph(uint32_t, int*, int*, int*, std::vector<uint8_t>*);
+static void linux_panel(std::vector<uint32_t>& dst, int corner, const std::wstring& title,
+                        const std::vector<std::wstring>& lines, const std::wstring& footer) {
+    const int width = corner < 0 ? 1400 : 850;
+    const int height = std::min(GPU_OVH-32, 96 + int(std::min<size_t>(lines.size(), 18))*52 + (footer.empty()?0:52));
+    int x = corner < 0 ? (GPU_OVW-width)/2 : (corner%2 ? GPU_OVW-width-16 : 16);
+    int y = corner < 0 ? (GPU_OVH-height)/2 : (corner>=2 ? GPU_OVH-height-16 : 16);
+    for (int k = 0; k < height; ++k)
+        std::fill_n(dst.data() + (y+k)*GPU_OVW+x, width, 0xe0241a14u);
+    int baseline = y+57;
+    auto row = [&](const std::wstring& text) {
+        int pen = x+20;
+        for (auto ch : text) {
+            if (pen >= x+width-20) break;
+            int w, h, top;
+            std::vector<uint8_t> alpha;
+            if (!font_hd_glyph(ch, &w, &h, &top, &alpha)) { pen += 18; continue; }
+            for (int j=0; j<h; j+=2) for (int i=0; i<w; i+=2) {
+                int px = pen+i/2, py = baseline-top/2+j/2;
+                if (px < x+width && py >= y && py < y+height && alpha[j*w+i])
+                    misturar(dst[py*GPU_OVW+px], 245, 245, 245, alpha[j*w+i]);
+            }
+            pen += w/2+5;
+        }
+        baseline += 52;
+    };
+    row(title);
+    for (const auto& text:lines) { if (baseline > y+height-10) break; row(text); }
+    if (!footer.empty() && baseline < y+height) row(footer);
+}
+#endif
 static void render_sprites(std::vector<uint32_t> &dst, const std::vector<Sprite> &v) {
     for (const Sprite &sp : v) {
         const float X = sp.x * U, Y = sp.y * U, W = sp.dw * U, H = sp.dh * U;
@@ -404,10 +448,16 @@ static void render_sprites(std::vector<uint32_t> &dst, const std::vector<Sprite>
 static void desenhar(Cena c) {
     g_back.assign((size_t)GPU_OVW * GPU_OVH, 0);
     render_sprites(g_back, c.sprites);   /* por baixo dos paineis e da caixa */
+#ifdef __linux__
+    for (int k=0; k<4; ++k) if (c.shown & (2u<<k))
+        linux_panel(g_back, k, c.panel[k].title, c.panel[k].lines, L"");
+    if (c.shown & 1) linux_panel(g_back, -1, c.title, c.lines, c.foot);
+#else
     if (dark::gdiplus()) {
         for (int k = 0; k < 4; k++) if (c.shown & (2u << k)) render_panel(g_back, k, c.panel[k]);
         if (c.shown & 1) render_box(g_back, c);   /* a caixa (pergunta/aviso) fica por cima dos paineis */
     }
+#endif
     g_estado.store(2, std::memory_order_release);
 }
 /* quadros 3D texturizados (4 vertices) desenhados no buffer exibido: o plugin pergunta se a carta de uma casa do campo esta na tela (API 5, quad_near) */
@@ -448,7 +498,15 @@ const uint32_t *modbox_pixels(uint64_t frame) {
     if (g_estado.load(std::memory_order_acquire) == 2) { g_front.swap(g_back); g_estado.store(0); g_version++; }
     if ((g_dirty || shown != g_pedido) && g_estado.load() == 0) {   /* algo mudou e a thread esta livre: desenha a cena atual (copia) */
         Cena c = g_cena; c.shown = shown; c.sprites = g_sp_pedido; g_dirty = false; g_pedido = shown; g_estado.store(1);
+#ifdef __linux__
+        // The font face and sprite storage belong to the presentation thread.
+        desenhar(std::move(c));
+        g_front.swap(g_back);
+        g_estado.store(0);
+        ++g_version;
+#else
         std::thread(desenhar, std::move(c)).detach();
+#endif
     }
     return g_front.empty() ? nullptr : g_front.data();   /* ate a primeira imagem ficar pronta: nada */
 }

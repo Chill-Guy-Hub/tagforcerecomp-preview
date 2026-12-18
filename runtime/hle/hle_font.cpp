@@ -3,7 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#ifdef __linux__
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <algorithm>
+#else
 #include <windows.h>
+#endif
 #include <vector>
 #include <map>
 #include "hdfont.h"
@@ -20,6 +26,7 @@ constexpr int kHdFontShrinkPx = 3;         /* a fonte HD e 3 px menor que a nati
 constexpr float kCapitalCentreEm = 0.35f;  /* o centro de uma maiuscula fica ~0,35 em acima da linha de base */
 constexpr uint32_t kCjkFirstCode = 0x2e80; /* daqui para cima o glifo vem da fonte japonesa (MS Gothic) */
 static int env_int(const char *name, int fallback) { const char *v = getenv(name); return v ? atoi(v) : fallback; }
+#ifndef __linux__
 static HDC g_dc; static HFONT g_latin, g_cjk;
 static uint32_t g_uid = 0x7000;
 
@@ -110,6 +117,67 @@ bool font_hd_glyph(uint32_t code, int *w, int *h, int *top, std::vector<uint8_t>
     return ok;
 }
 
+#else
+static uint32_t g_uid = 0x7000;
+struct Glyph { int w=0, h=0, left=0, top=0, adv=0; std::vector<uint8_t> a8; };
+struct Fonts {
+    FT_Library library{};
+    FT_Face latin{}, cjk{};
+    Fonts() {
+        if (FT_Init_FreeType(&library)) return;
+        const char* names[] = {getenv("TF_FONT"), "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/google-noto/NotoSans-Regular.ttf"};
+        for (auto file : names) if (file && !FT_New_Face(library, file, 0, &latin)) break;
+        const char* jp[] = {getenv("TF_FONT_CJK"), "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc"};
+        for (auto file : jp) if (file && !FT_New_Face(library, file, 0, &cjk)) break;
+        if (!latin) fprintf(stderr, "[font] Set TF_FONT to a readable TrueType font.\n");
+    }
+    ~Fonts() {
+        if (cjk) FT_Done_Face(cjk);
+        if (latin) FT_Done_Face(latin);
+        if (library) FT_Done_FreeType(library);
+    }
+};
+static Fonts& linux_fonts() { static Fonts f; return f; }
+static int pixel_size() { return std::clamp(env_int("FONT_PX", kNativeFontPx), 1, 128); }
+static void init_gdi() {
+    auto face = linux_fonts().latin;
+    if (!face || FT_Set_Pixel_Sizes(face, 0, pixel_size())) return;
+    ASC = std::clamp(int(face->size->metrics.ascender / 64), 1, 23);
+    DESC = std::clamp(int(-face->size->metrics.descender / 64), 1, 24 - ASC);
+    CELL = ASC + DESC;
+}
+static Glyph raster_glyph(uint32_t code, int size) {
+    auto& fonts = linux_fonts();
+    auto face = code >= kCjkFirstCode && fonts.cjk ? fonts.cjk : fonts.latin;
+    Glyph g;
+    if (!face || FT_Set_Pixel_Sizes(face, 0, size) || FT_Load_Char(face, code, FT_LOAD_RENDER)) return g;
+    auto slot = face->glyph;
+    auto& bitmap = slot->bitmap;
+    g.adv = int(slot->advance.x >> 6);
+    if (bitmap.pixel_mode != FT_PIXEL_MODE_GRAY || !bitmap.width || !bitmap.rows) return g;
+    g.w = int(bitmap.width); g.h = int(bitmap.rows);
+    g.left = slot->bitmap_left; g.top = slot->bitmap_top;
+    g.a8.resize(size_t(g.w) * g.h);
+    for (int y = 0; y < g.h; ++y)
+        memcpy(g.a8.data() + size_t(y) * g.w, bitmap.buffer + y * bitmap.pitch, g.w);
+    return g;
+}
+static Glyph& glyph(uint32_t code) {
+    static std::map<uint32_t, Glyph> cache;
+    auto pair = cache.try_emplace(code);
+    if (pair.second) { init_gdi(); pair.first->second = raster_glyph(code, pixel_size()); }
+    return pair.first->second;
+}
+bool font_hd_glyph(uint32_t code, int* w, int* h, int* top, std::vector<uint8_t>* a8) {
+    auto g = raster_glyph(code, std::max(1, pixel_size() - kHdFontShrinkPx) * HDS);
+    *w = g.w; *h = g.h; *top = g.top;
+    *a8 = std::move(g.a8);
+    return !a8->empty();
+}
+#endif
 HLE(sceFontNewLib) { if (ARG(1)) wr32(ARG(1), 0); RET(g_uid++); }
 HLE(sceFontFindOptimumFont) {   /* (lib, FontStyle*, erro*): FontStyle = fontH, fontV, fontHRes, fontVRes, peso (floats), familia... */
     uint32_t st = ARG(1);

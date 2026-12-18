@@ -39,7 +39,14 @@
 #include "../../decomp/common/duelists.h"
 #include "util.h"
 #include "savestate.h"
+#ifndef __linux__
 #include <windows.h>
+#else
+#include "linux_files.h"
+#define _wfopen linux_files::open
+// Numeric function-key identifiers are part of the existing plugin API.
+constexpr int VK_F1 = 0x70, VK_F2 = 0x71, VK_F6 = 0x75, VK_F12 = 0x7b;
+#endif
 #include <algorithm>
 #include <map>
 #include <string>
@@ -101,7 +108,11 @@ static void cfg_load(void) {
     if (!cfg_read(cheats_ini_path(), &tem_mult)) {   /* first run: bring the settings over from when Cheats was a mod (mods\Cheats\config.ini + its "disabled" marker) */
         const std::wstring old = std::wstring(A->mod_dir) + L"mods/Cheats";
         if (cfg_read(old + L"/config.ini", &tem_mult)) {
+#ifdef __linux__
+            if (linux_files::exists(old + L"/disabled")) g_enabled = 0;
+#else
             if (GetFileAttributesW((old + L"/disabled").c_str()) != INVALID_FILE_ATTRIBUTES) g_enabled = 0;
+#endif
             A->log("settings imported from the old Cheats mod folder");
         }
         if (!tem_mult) {   /* ... and the DP multiplier from the even older "DP multiplier" mod (mods\DPMultiplicador\config.ini: multiplicador=N) */

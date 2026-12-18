@@ -1,5 +1,14 @@
 #pragma once
+#ifndef __linux__
 #include <windows.h>
+#else
+#include "linux_files.h"
+#include <SDL_events.h>
+#include <SDL_joystick.h>
+#include <SDL_video.h>
+constexpr int VK_LEFT=37, VK_UP=38, VK_RIGHT=39, VK_DOWN=40, VK_SPACE=32,
+              VK_RETURN=13, VK_BACK=8, VK_CONTROL=17, VK_SHIFT=16, VK_TAB=9;
+#endif
 #include <string>
 #include "util.h"
 
@@ -8,7 +17,12 @@ namespace bindings {
 constexpr unsigned generic_base = 0x40000000;
 inline bool generic_code(unsigned code) { return code > generic_base && code <= generic_base + 128; }
 struct GenericState { bool connected=false; bool buttons[128]={}; unsigned directions=0; };
+#ifdef __linux__
+GenericState poll_generic(SDL_Window* window);
+void close_generic();
+#else
 GenericState poll_generic(HWND window);
+#endif
 unsigned generic_gamepad(const GenericState &state);
 unsigned generic_capture(const GenericState &state);
 constexpr int count = 13;
@@ -31,6 +45,7 @@ inline const Action actions[count] = {
 inline const wchar_t *pad_names[] = {L"Unbound",L"D-pad Up",L"D-pad Down",L"D-pad Left",L"D-pad Right",L"Menu (Start)",L"View (Back)",L"LB",L"RB",L"A",L"B",L"X",L"Y",L"LT",L"RT",L"LB / LT",L"RB / RT"};
 inline const unsigned pads[] = {0,1,2,4,8,0x10,0x20,0x100,0x200,0x1000,0x2000,0x4000,0x8000,0x10000,0x20000,0x10100,0x20200};
 constexpr int pad_count = sizeof(pads)/sizeof(pads[0]);
+#ifndef __linux__
 inline unsigned pressed_pad() {
     struct Pad { WORD buttons; BYTE lt,rt; SHORT lx,ly,rx,ry; };
     struct State { DWORD packet; Pad pad; };
@@ -54,6 +69,36 @@ inline std::wstring key_name(int vk) {
     if (GetKeyNameTextW(scan << 16, s, 64)) return s;
     return L"Key " + std::to_wstring(vk);
 }
+#else
+inline SDL_Scancode scancode(int key) {
+    if (key >= 'A' && key <= 'Z') return SDL_Scancode(SDL_SCANCODE_A + key - 'A');
+    switch (key) {
+        case VK_LEFT: return SDL_SCANCODE_LEFT;
+        case VK_RIGHT: return SDL_SCANCODE_RIGHT;
+        case VK_UP: return SDL_SCANCODE_UP;
+        case VK_DOWN: return SDL_SCANCODE_DOWN;
+        case VK_RETURN: return SDL_SCANCODE_RETURN;
+        case VK_BACK: return SDL_SCANCODE_BACKSPACE;
+        case VK_CONTROL: return SDL_SCANCODE_LCTRL;
+        case VK_SHIFT: return SDL_SCANCODE_LSHIFT;
+        case VK_TAB: return SDL_SCANCODE_TAB;
+        default: return SDL_GetScancodeFromKey(key);
+    }
+}
+inline std::wstring key_name(int key) {
+    return key ? to_wide(SDL_GetScancodeName(scancode(key))) : L"Unbound";
+}
+inline bool key_down(int key) {
+    int length = 0;
+    auto keys = SDL_GetKeyboardState(&length);
+    int index = scancode(key);
+    if (!keys || index <= 0 || index >= length) return false;
+    return keys[index] || (key == VK_CONTROL && SDL_SCANCODE_RCTRL < length && keys[SDL_SCANCODE_RCTRL])
+        || (key == VK_SHIFT && SDL_SCANCODE_RSHIFT < length && keys[SDL_SCANCODE_RSHIFT]);
+}
+#define GetPrivateProfileIntW linux_files::read_int
+#define WritePrivateProfileStringW linux_files::write_value
+#endif
 inline std::wstring setting(int row, int slot) {
     /* The game uses held Circle to run. Both controller fields edit that one binding.
      * Ignore obsolete run_pad entries so an old zero cannot hide the effective input. */
@@ -79,11 +124,17 @@ inline std::wstring controller_label(int row) {
     if(row==12 && code) label=L"Hold " + label;
     return label;
 }
+#ifdef __linux__
+#undef GetPrivateProfileIntW
+#undef WritePrivateProfileStringW
+#else
+inline bool key_down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+#endif
 inline unsigned keyboard() {
     static int keys[count][3]; static bool loaded;
     if (!loaded) { for (int i=0;i<count;i++) for(int j=0;j<3;j++) keys[i][j]=load(i,j); loaded=true; }
     unsigned result=0;
-    for(int i=0;i<count;i++) for(int vk : keys[i]) if(vk && (GetAsyncKeyState(vk)&0x8000)) result |= actions[i].mask;
+    for(int i=0;i<count;i++) for(int vk : keys[i]) if(vk && key_down(vk)) result |= actions[i].mask;
     return result;
 }
 inline unsigned gamepad(unsigned buttons) {

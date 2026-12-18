@@ -53,6 +53,16 @@
       "cacheVariables": {
         "TF_BUILD_PLATFORM_TESTS": "ON"
       }
+    },
+    {
+      "name": "linux-elf",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-elf",
+      "cacheVariables": {
+        "TF_BUILD_LINUX_RUNTIME": "ON",
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -71,6 +81,10 @@
     {
       "name": "platform-checks",
       "configurePreset": "platform-checks"
+    },
+    {
+      "name": "linux-elf",
+      "configurePreset": "linux-elf"
     }
   ],
   "testPresets": [
@@ -107,6 +121,16 @@
     {
       "name": "platform-checks",
       "configurePreset": "platform-checks",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "linux-elf",
+      "configurePreset": "linux-elf",
       "output": {
         "outputOnFailure": true
       },

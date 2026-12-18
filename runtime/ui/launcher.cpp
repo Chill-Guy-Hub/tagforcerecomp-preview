@@ -1,3 +1,21 @@
+#ifdef __linux__
+// Native terminal picker for installed data. Graphical Windows launcher below.
+#include "util.h"
+#include "gameid.h"
+#include <filesystem>
+#include <iostream>
+#include <unistd.h>
+std::string launcher_pick_iso(std::wstring* data) {
+    const auto installed = exe_dir() + game_data_dir_name(game_id_built());
+    if (!game_id_dir(installed).empty()) { *data = installed; return {}; }
+    std::cerr << "Use --install IMAGE DIRECTORY, then --data DIRECTORY.\n";
+    if (!isatty(STDIN_FILENO)) return {};
+    std::cerr << "Installed directory (empty to quit): ";
+    std::string path;
+    if (std::getline(std::cin, path) && !path.empty()) *data = to_wide(path);
+    return {};
+}
+#else
 #include "input_bindings.h"
 #include "hotkeys.h"
 /* Start window (sidebar layout, in the style of PC port launchers): the pages on the left (Play, Graphics, Game, Mods, Cheats, About) and Quit;
@@ -939,3 +957,5 @@ std::string launcher_pick_iso(std::wstring *data) {
     if (setctx) setctx(oldctx);
     return "";
 }
+
+#endif

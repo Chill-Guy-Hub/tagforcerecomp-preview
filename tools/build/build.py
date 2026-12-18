@@ -22,7 +22,11 @@ def select_preset(target, system):
         return "host-checks"
     if target == "exe":
         return "windows-ucrt" if system == "Windows" else "windows-cross"
-    if target in ("elf", "wasm", "macho"):
+    if target == "elf":
+        if system != "Linux":
+            raise ValueError("The ELF preset requires a native Linux x86-64 build host.")
+        return "linux-elf"
+    if target in ("wasm", "macho"):
         raise ValueError(
             f"Target {target} is not implemented yet: the runtime still uses Win32 APIs. "
             "Use 'checks' for portable tooling or 'exe' for the Windows target."
@@ -84,7 +88,7 @@ def main(argv=None):
             if result.returncode:
                 return result.returncode if result.returncode > 0 else 1
         if not args.configure_only and preset != "host-checks":
-            output = ROOT / "build" / preset / "TagForceRecomp.exe"
+            output = ROOT / "build" / preset / ("TagForceRecomp" if preset == "linux-elf" else "TagForceRecomp.exe")
             if not output.is_file():
                 raise ValueError(f"Build returned success but the executable is missing: {output}")
             print(f"Executable: {output}", flush=True)

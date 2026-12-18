@@ -1,7 +1,9 @@
 /* Entrada de texto nativa (substitui o teclado virtual do PSP, sceUtilityOsk): janelinha com uma caixa de edicao
  * sobre a janela do jogo. Nao e modal: as mensagens sao despachadas pelo laco do display a cada quadro, entao o jogo
  * continua desenhando enquanto o usuario digita. Enter confirma, Esc cancela. */
+#ifndef __linux__
 #include <windows.h>
+#include <chrono>
 #include <string>
 #include "dark_ui.h"
 #include "text_input.h"
@@ -51,6 +53,20 @@ static LRESULT CALLBACK win_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 /* Caixa desenhada pelo proprio jogo (decomp/libtitle): sem janela; as teclas chegam por text_input_key e o jogo le o texto por text_input_live */
+#else
+#include "text_input.h"
+#include <chrono>
+static int g_state;
+static std::wstring g_text;
+static bool g_multi, g_multi_next;
+// Preserve the existing text_input_key message contract for platform adapters.
+constexpr unsigned WM_KEYDOWN = 0x100, WM_CHAR = 0x102;
+constexpr unsigned VK_RETURN = 13, VK_ESCAPE = 27, VK_F1 = 112, VK_F24 = 135;
+constexpr unsigned VK_MENU = 18, VK_LWIN = 91, VK_RWIN = 92;
+static bool allowed(wchar_t ch) {
+    return (ch >= 0x20 && ch < 0x7f) || (ch >= 0xa0 && ch <= 0xff) || (g_multi && ch == L'\n');
+}
+#endif
 static bool g_in_game, g_game_ui;
 static std::wstring g_buf, g_desc;
 static int g_max;
@@ -59,7 +75,7 @@ void text_input_use_game_ui(bool on) { g_game_ui = on; }
 bool text_input_in_game(void) { return g_in_game && g_state == 1; }
 bool text_input_live(std::wstring *text, bool *caretLit, std::wstring *description, int *maxLength) {
     if (!text_input_in_game()) return false;
-    *text = g_buf; *caretLit = (GetTickCount64() / 450) % 2 == 0; *description = g_desc; *maxLength = g_max;
+    *text = g_buf; *caretLit = (std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() / 450) % 2 == 0; *description = g_desc; *maxLength = g_max;
     return true;
 }
 static void finish_in_game(int st) { g_text = g_buf; g_state = st; g_in_game = false; }
@@ -67,7 +83,11 @@ void text_input_finish(bool confirmed) { if (text_input_in_game()) finish_in_gam
 bool text_input_key(unsigned m, unsigned long long w) {
     if (!text_input_in_game()) return false;
     if (m == WM_KEYDOWN) {
-        if (w == VK_RETURN) { finish_in_game(2); return true; }
+        if (w == VK_RETURN) {
+#ifdef __linux__
+            if (g_multi) return text_input_key(WM_CHAR, 10);
+#endif
+            finish_in_game(2); return true; }
         if (w == VK_ESCAPE) { finish_in_game(3); return true; }
         if (w >= VK_F1 && w <= VK_F24) return false;   /* F3/F7/F8/F11...: continuam valendo */
         return w != VK_MENU && w != VK_LWIN && w != VK_RWIN;   /* o resto vira WM_CHAR; nao deixa letras acionarem atalhos do jogo */
@@ -76,9 +96,17 @@ bool text_input_key(unsigned m, unsigned long long w) {
         const wchar_t ch = (wchar_t)w;
         if (ch == L'\b') { if (!g_buf.empty()) g_buf.pop_back(); return true; }
         if (ch == L'\r' || ch == 27) return true;
-        if (!allowed(ch)) { MessageBeep(MB_OK); return true; }
+        if (!allowed(ch)) {
+#ifndef __linux__
+            MessageBeep(MB_OK);
+#endif
+            return true;
+        }
         if (g_all_selected) { g_buf.clear(); g_all_selected = false; }
-        if (g_max <= 0 || (int)g_buf.size() < g_max) g_buf += ch; else MessageBeep(MB_OK);
+        if (g_max <= 0 || (int)g_buf.size() < g_max) g_buf += ch;
+#ifndef __linux__
+        else MessageBeep(MB_OK);
+#endif
         return true;
     }
     return false;
@@ -86,6 +114,7 @@ bool text_input_key(unsigned m, unsigned long long w) {
 
 /* Abre a caixa. desc = texto explicativo do jogo (pode ser vazio); maxlen = limite de caracteres (0 = sem limite). */
 void text_input_begin(const std::wstring &desc, const std::wstring &initial, int maxlen) {
+#ifndef __linux__
     if (g_win) { DestroyWindow(g_win); g_win = nullptr; g_edit = nullptr; }
     if (g_game_ui) { g_in_game = true; g_all_selected = true; g_buf = initial; g_desc = desc; g_max = maxlen; g_state = 1; return; }
     HINSTANCE hi = GetModuleHandleW(nullptr);
@@ -123,6 +152,18 @@ void text_input_begin(const std::wstring &desc, const std::wstring &initial, int
     g_state = 1;
 }
 /* Como text_input_begin, mas numa janela grande de varias linhas: Enter quebra a linha, Ctrl+Enter ou OK confirma (so na caixa de janela). */
+#else
+    g_multi = g_multi_next;
+    g_multi_next = false;
+    g_in_game = true;
+    g_all_selected = !initial.empty();
+    g_buf = initial;
+    g_desc = desc;
+    g_max = maxlen;
+    g_state = 1;
+}
+
+#endif
 void text_input_begin_multiline(const std::wstring &desc, const std::wstring &initial, int maxlen) {
     g_multi_next = !g_game_ui;
     text_input_begin(desc, initial, maxlen);

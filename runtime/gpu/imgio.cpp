@@ -1,3 +1,6 @@
+#ifdef __linux__
+#include "imgio_linux.inc"
+#else
 /* Leitura/gravacao de PNG pelo WIC (Windows Imaging Component, nativo do Windows): texturas substitutas e despejo de texturas. */
 #include "imgio.h"
 #include "util.h"
@@ -66,3 +69,5 @@ bool img_save_jpg(const char *path, int w, int h, const uint32_t *rgba) {
     if (pb) pb->Release(); if (fr) fr->Release(); if (enc) enc->Release(); if (st) st->Release();
     return ok;
 }
+
+#endif

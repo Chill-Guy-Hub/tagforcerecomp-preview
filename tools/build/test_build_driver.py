@@ -11,6 +11,8 @@ import build
 class BuildDriverTests(unittest.TestCase):
     def test_supported_presets(self):
         for target, host, expected in (
+            ("native", "Linux", "linux-elf"),
+            ("elf", "Linux", "linux-elf"),
             ("native", "Windows", "windows-ucrt"),
             ("exe", "Linux", "windows-cross"),
             ("exe", "Darwin", "windows-cross"),
@@ -25,7 +27,7 @@ class BuildDriverTests(unittest.TestCase):
     @patch.object(build.subprocess, "run")
     def test_unimplemented_targets_do_not_start_compiler(self, run):
         with patch.object(build.platform, "system", return_value="Linux"):
-            for target in ("elf", "wasm", "macho", "native"):
+            for target in ("wasm", "macho"):
                 with self.subTest(target=target), contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(build.main([target]), 1)
         run.assert_not_called()
