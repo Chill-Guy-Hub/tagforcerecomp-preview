@@ -161,7 +161,7 @@ started:
     }
     if (!acquire_save_lock()) { diag_flush(); return 1; }
     diag_start_game();
-    if (!jit_init()) { tf_msgbox(nullptr, L"Could not compile the translated game code (see the log in the logs folder). Delete the gen folder and start again; if it keeps failing, please report it.", L"Tag Force Recomp", MB_ICONERROR); diag_flush(); return 1; }
+    if (!jit_init()) { tf_msgbox(nullptr, L"TinyCC initialization or compilation failed. Check the first [jit] error in the terminal or session log. Keep the gen folder for diagnosis.", L"Tag Force Recomp", MB_ICONERROR); diag_flush(); return 1; }
     ffmpeg_preload(); host_create(); k_init(); mods_init(); mpeg_prewarm(); texrepl_init(); plugins_load(); decomp_init(); display_init(); display_set_iso(iso.c_str()); if (!data.empty()) display_set_data(data.c_str());
     bool ok; module_load("SYSDIR/BOOT.BIN", &ok);
     const GenModule *boot = nullptr;

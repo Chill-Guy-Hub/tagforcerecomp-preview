@@ -65,6 +65,20 @@ static void add_symbols(TCCState *s) {   /* runtime functions and variables the 
     T.addsym(s, "tf_ftrace", (const void *)tf_ftrace); T.addsym(s, "tf_wlog", (const void *)tf_wlog); T.addsym(s, "g_trace", g_trace); T.addsym(s, "g_trace_i", &g_trace_i);
     T.addsym(s, "g_watch", &g_watch); T.addsym(s, "g_watch_val", &g_watch_val); T.addsym(s, "g_hookbm", &g_hookbm); T.addsym(s, "g_hook_any", &g_hook_any);
 }
+static void configure_tcc(TCCState* s, const fs::path& dir, const std::string& include, int type) {
+    T.errf(s, nullptr, tcc_error);
+    T.libpath(s, jp::tcc_path(dir).c_str());
+#ifdef __linux__
+    // TinyCC's Linux installation relies on libc for the standard C headers.
+    T.opts(s, "-w");
+#else
+    T.opts(s, "-w -nostdinc");
+#endif
+    T.inc(s, include.c_str());
+    T.inc(s, jp::tcc_path(dir / "include").c_str());
+    T.otype(s, type);
+}
+
 bool jit_init(void) {
     const auto root = jp::host_path(exe_dir());
     const auto tccdir = jp::env_path("TF_JIT_TCC", root / "tcc");
@@ -94,10 +108,9 @@ bool jit_init(void) {
         size_t tab = line.find('\t'); if (tab == std::string::npos || line[0] == '#') continue;
         std::string c = line.substr(0, tab), iso = line.substr(tab + 1);
         const std::string src = jp::read_all(gen / fs::u8path(c + ".c")); if (src.empty()) { fprintf(stderr, "[jit] sem %s.c\n", c.c_str()); return false; }
-        auto setup = [&](int otype) {   /* -nostdinc: only the headers below */
+        auto setup = [&](int otype) {
             TCCState *s = T.nw();
-            T.errf(s, nullptr, tcc_error); T.libpath(s, jp::tcc_path(tccdir).c_str()); T.opts(s, "-w -nostdinc");
-            T.inc(s, incdir.c_str()); T.inc(s, jp::tcc_path(tccdir / "include").c_str()); T.otype(s, otype);
+            configure_tcc(s, tccdir, incdir, otype);
             if (trace) T.def(s, "PSP_TRACE", "1");
             if (ftrace) T.def(s, "TF_FTRACE", "1");   /* bisection tool only (TF_FTRACE_FILE): it makes every function entry and every guest store a call */
             return s;
@@ -144,12 +157,11 @@ bool jit_init(void) {
 /* TF_JIT_SELFTEST=1: compila um trecho com o TinyCC (mesmos simbolos do JIT) e imprime conversoes float -> int */
 static void jit_selftest(void) {
     static const char *src = "#include \"psp_rt.h\"\nint selftest(float *v, int n, int *out) { for (int i = 0; i < n; i++) for (int m = 0; m < 4; m++) out[i * 4 + m] = f2i_(v[i], m); return 0; }\n";
-    TCCState *s = T.nw(); T.errf(s, nullptr, tcc_error); T.opts(s, "-w -nostdinc"); T.otype(s, 1);
+    TCCState *s = T.nw();
     const auto root = jp::host_path(exe_dir());
     const auto incdir = jp::tcc_path(jp::env_path("TF_JIT_INC", root / "include"));
-    T.inc(s, incdir.c_str());
     const auto tccdir = jp::env_path("TF_JIT_TCC", root / "tcc");
-    T.libpath(s, jp::tcc_path(tccdir).c_str()); T.inc(s, jp::tcc_path(tccdir / "include").c_str());
+    configure_tcc(s, tccdir, incdir, 1);
     T.addsym(s, "__builtin_clz", (const void *)jit_clz); T.addsym(s, "__builtin_bswap32", (const void *)jit_bswap32); T.addsym(s, "isunordered", (const void *)jit_isunordered);
     T.addsym(s, "tf_nearbyint", (const void *)jit_nearbyint); T.addsym(s, "tf_sqrtf", (const void *)jit_sqrtf); T.addsym(s, "tf_floor", (const void *)jit_floor); T.addsym(s, "tf_ceil", (const void *)jit_ceil); T.addsym(s, "tf_trunc", (const void *)jit_trunc);
     if (T.cstr(s, src) < 0 || T.reloc(s, (void *)1) < 0) { fprintf(stderr, "[jit] selftest nao compilou\n"); return; }
