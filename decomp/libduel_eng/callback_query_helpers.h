@@ -87,4 +87,49 @@ void callbackQuery(SwapCtx &x) {
     const uint32_t result = contextCall(x, queryWithCallback, x.arg(0), guestCallback, x.arg(2), x.arg(3));
     x.ret(evaluate(result, Policy));
 }
+
+// Source event and zone share the halfword at +2. The serial comes
+// from the next halfword and spans nine bits rather than six.
+inline uint32_t sourceEventCode(SwapCtx &x) {
+    return (x.at<uint16_t>(x.arg(0) + 2) >> 6) & 0x3Fu;
+}
+
+inline uint32_t serialFromFlags(uint32_t flags) {
+    return (flags >> 6) & 0x1FFu;
+}
+
+inline uint32_t selectedPlayer(SwapCtx &x, uint32_t sourceOwner) {
+    const bool invertSide = (x.at<uint8_t>(x.arg(0) + 3) & 0x40u) != 0;
+    return invertSide ? 1u - sourceOwner : sourceOwner;
+}
+
+inline uint32_t playerRecordWord(SwapCtx &x, uint32_t player, uint32_t offset) {
+    const uint32_t records = x.addr(offsetOf(kDuelPlayerRecords));
+    return x.at<uint32_t>(records + (player & 1u) * kPlayerRecordStride + offset);
+}
+
+inline uint32_t ownerWord(SwapCtx &x, uint32_t offset) {
+    return playerRecordWord(x, owner(x), offset);
+}
+
+inline uint32_t opponentWord(SwapCtx &x, uint32_t offset) {
+    return playerRecordWord(x, 1u - owner(x), offset);
+}
+
+enum class EventRule { Only, Unless };
+
+// Each entry has its own skip result. On dispatch the comparison constant
+// is visible in r2, even for an Unless rule where the actual event differs.
+template<uint32_t Event, uint32_t Fn, EventRule Rule, uint32_t Skip>
+void dispatchForEvent(SwapCtx &x) {
+    GuestStack frame(x, 16);
+    const bool matches = sourceEventCode(x) == Event;
+    const bool shouldCall = Rule == EventRule::Only ? matches : !matches;
+    if (!shouldCall) {
+        x.ret(Skip);
+        return;
+    }
+    x.ret(Event);
+    x.ret(contextCall(x, Fn, x.arg(0), x.arg(1), x.arg(2), x.arg(3)));
+}
 } // namespace duel_eng::callback_query
