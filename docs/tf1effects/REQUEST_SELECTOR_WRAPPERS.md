@@ -1,6 +1,6 @@
-# Ten EU request-selector wrappers
+# Twenty EU request-selector wrappers
 
-Complete primary functions from the exact-ID inventory. Each is a short EU body that sets
+Complete primary functions from the exact-ID inventory, in two groups of ten (the first ten rows and the second table). Each is a short EU body that sets
 the selector and packs up to two halfwords, then jumps (tail call) to a recorder at
 `09E99404`, so the recorder's result and registers are the wrapper's own. The recorder
 stores `(argument 0, selector, halfword0, halfword1)` in a global request record and
@@ -22,8 +22,27 @@ selectors, are not established and are left as numbers. Base is `09E6B800`; plai
 | 09E997C8 | 2DFC8 | 20 | RequestSelector16 | 16 | low16(arg1) | low16(arg2) | r2 = low16(arg1) |
 
 Argument 0 and r8..r11 are forwarded unchanged. For selector 8 the table's "halfword0"
-is the recorder's third argument and "halfword1" its fourth. Eight further functions of
-the same family are not part of this PR.
+is the recorder's third argument and "halfword1" its fourth. 
+
+## Second group
+
+| EU root | Offset | Bytes | Replacement | Selector | halfword0 | halfword1 | Scratch / notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 09E99800 | 2E000 | 16 | RequestSelector10 | 10 | low16(arg1) | 0 | none |
+| 09E997DC | 2DFDC | 36 | RequestSelector11 | 11 | low16(arg1) | (arg2 & 0xFF) \| (arg3 & 0xFF) << 8 | r2 = packed, r3 = arg2 & 0xFF |
+| 09E99824 | 2E024 | 20 | RequestSelector12 | 12 | low16(arg1) | low16(arg2) | r2 = low16(arg1) |
+| 09E99888 | 2E088 | 24 | RequestSelector17 | 17 | low16(arg0) | 0 | argument 0 is replaced by the live turn-player word at module offset 0x111C60; r2 = upper address half |
+| 09E998A0 | 2E0A0 | 36 | RequestSelector18 | 18 | low16(arg1) | (arg2 & 0xFF) \| (arg3 & 0xFF) << 8 | r2 = packed, r3 = arg2 & 0xFF |
+| 09E998C4 | 2E0C4 | 16 | RequestSelector19Single | 19 | low16(arg1) | 0 | none |
+| 09E998D4 | 2E0D4 | 24 | RequestSelector19Pair | 19 | low16(arg1) | (arg2 - 1) & 0xFFFF | r2 = arg2 - 1, r3 = low16(arg1) |
+| 09E998EC | 2E0EC | 20 | RequestSelector20 | 20 | low16(arg1) | low16(arg2) | r2 = low16(arg1) |
+| 09E9953C | 2DD3C | 40 | RequestSelector1 | 1 | low16(arg1) | 128 | recorded only if arg1 != 0; a 16-byte frame saves ra and the call returns to 09E99558 |
+| 09E99614 | 2DE14 | 56 | RequestSelector2 | 2 | low16(arg1) | 0x20 \| (arg2 != 0) \| (arg3 != 0) << 3 | r2 = the flag word |
+
+The turn-player word read by selector 17 is the same module global named `kTurnPlayer`
+in `next_callbacks.h`. Selector 11 and 18 pack the two bytes in the opposite order to
+selector 8 of the first group. Eight further functions of the same family remain
+outside these twenty.
 
 ## Reproduction and bounded evidence
 
