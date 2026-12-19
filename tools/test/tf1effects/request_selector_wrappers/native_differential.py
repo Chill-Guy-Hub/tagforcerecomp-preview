@@ -1,4 +1,4 @@
-"""Ten EU request-selector wrappers against original instruction words.
+"""Twenty EU request-selector wrappers against original instruction words.
 
 Only the request recorder boundary is controlled: it checks the four words it is
 given and returns random registers. No original bytes are embedded here.
@@ -37,12 +37,26 @@ ROOTS = [
     (0x2DFA4, 16, 15, lambda s: (s[4], s[5] & L, 0)),
     (0x2DFB4, 20, 15, lambda s: (s[4], *two(s))),
     (0x2DFC8, 20, 16, lambda s: (s[4], *two(s))),
+    (0x2E000, 16, 10, lambda s: (s[4], s[5] & L, 0)),
+    (0x2DFDC, 36, 11, lambda s: (s[4], s[5] & L, (s[6] & 0xFF) | (s[7] & 0xFF) << 8)),
+    (0x2E024, 20, 12, lambda s: (s[4], *two(s))),
+    (0x2E0A0, 36, 18, lambda s: (s[4], s[5] & L, (s[6] & 0xFF) | (s[7] & 0xFF) << 8)),
+    (0x2E0C4, 16, 19, lambda s: (s[4], s[5] & L, 0)),
+    (0x2E0D4, 24, 19, lambda s: (s[4], s[5] & L, (s[6] - 1) & L)),
+    (0x2E0EC, 20, 20, lambda s: (s[4], *two(s))),
+    # the live turn-player word replaces argument 0 (read from module memory)
+    (0x2E088, 24, 17, lambda s: (TURN_WORD[0], s[4] & L, 0)),
+    # recorded only for a nonzero argument 1
+    (0x2DD3C, 40, 1, lambda s: None if s[5] == 0 else (s[4], s[5] & L, 128)),
+    (0x2DE14, 56, 2, lambda s: (s[4], s[5] & L, 0x20 | (1 if s[6] else 0) | (8 if s[7] else 0))),
 ]
+TURN = 0x111C60
+TURN_WORD = [0]
 SP = 0x08810000
 EDGE = [0, 1, 0xFF, 0x100, 0xFFFF, 0x10000, 0x80000000, M]
 for root, size, selector, words in ROOTS:
     o = CallerOracle(
-        a.prx, a.library, (root, size), {RECORDER}, set(), native={},
+        a.prx, a.library, (root, size), {RECORDER}, {TURN} if root == 0x2E088 else set(), native={},
         cpu_model=UC_CPU_MIPS32_24KF,
     )
     for base in (0x09E6B800, 0x09000000):
@@ -52,13 +66,16 @@ for root, size, selector, words in ROOTS:
             state[0], state[29], state[31] = 0, SP, STOP
             if case % 3 == 0:
                 state[4:9] = [EDGE[(case // 3 + 3 * j) % len(EDGE)] for j in range(5)]
-            regions = [(SP - 128, rng.randbytes(160))]
+            memory = rng.randbytes(0x200)
+            regions = [(SP - 128, rng.randbytes(160)), (base + 0x111C00, memory)]
+            TURN_WORD[0] = int.from_bytes(memory[TURN - 0x111C00 : TURN - 0x111C00 + 4], "little")
             expected = words(state)
 
             def controlled(oracle, off, before):
                 n = oracle.counts.get(off, 0)
                 oracle.counts[off] = n + 1
                 assert n == 0, "wrapper must call the recorder exactly once"
+                assert expected is not None, "recorder must not be called"
                 arg0, half0, half1 = expected
                 assert before[4:8] == [arg0, selector, half0, half1], (
                     selector, before[4:8], expected)
@@ -68,5 +85,7 @@ for root, size, selector, words in ROOTS:
                 return out
 
             o.compare(base, case, state, regions, controlled)
+            if expected is None:
+                assert o.counts.get(RECORDER, 0) == 0
     print(hex(root), a.cases * 2, "request-selector wrapper comparisons PASS", flush=True)
     o.require_coverage()
