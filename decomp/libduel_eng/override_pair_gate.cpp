@@ -2,6 +2,7 @@
  * See docs/tf1effects/OVERRIDE_PAIR_GATE.md. */
 #include "duel_data.h"
 #include "native_call.h"
+#include "slot_value.h"
 
 namespace {
 using namespace duel_eng;
@@ -10,72 +11,86 @@ using namespace duel_eng;
 constexpr uint32_t kExpectedA = 0x09F77E8C, kSelectorA = 0x09F77E90;
 constexpr uint32_t kExpectedBBase = 0x09F77E94, kSelectorBBase = 0x09F77EA8; /* one word per zone B */
 constexpr uint32_t kSkipB = 0x09F77DA8;                                     /* nonzero: entry B is not checked */
-constexpr uint32_t kFieldSlotsInRecord = 0x30;
-constexpr uint32_t kSlotValueOffset = 1; /* byte +1 / halfword +2 of a field slot */
+constexpr uint32_t kFieldSlotsInRecord = kFieldCardSlots - kDuelPlayerRecords;
 constexpr uint32_t kSelectorBytes = 0x1F6C;                                 /* per-id bytes after the two player records */
 
 uint32_t word(SwapCtx &x, uint32_t address) { return x.at<uint32_t>(x.moved(address, kModuleBase)); }
 
-/** Nine-bit value of a field slot: bits 6..13 of the halfword at +2, doubled, plus bit 5 of the byte at +1. */
-uint32_t nineBit(SwapCtx &x, uint32_t slot, uint32_t &lowBit) {
-    lowBit = (x.at<uint8_t>(slot + kSlotValueOffset) >> 5) & 1;
-    return (((x.at<uint16_t>(slot + kSlotValueOffset + 1) >> 6) & 0xFF) << 1) + lowBit;
-}
-/** Two-bit selector (bits 5..6) of the byte stored for `index`. */
-uint32_t selectorByte(SwapCtx &x, uint32_t records, uint32_t index, uint32_t &raw) {
-    raw = x.at<uint8_t>(records + kSelectorBytes + 1 + index * 4);
-    return (raw >> 5) & 3;
+// The selector occupies bits 5..6 of byte 1 in each four-byte entry.
+// Entry A also leaves the entire byte in r5, even on a mismatch.
+uint32_t readSelectorByte(SwapCtx &x, uint32_t records, uint32_t index) {
+    constexpr uint32_t entryStride = 4;
+    return x.at<uint8_t>(records + kSelectorBytes + index * entryStride + 1);
 }
 
-/** 0 when both override entries (A: player `09F77DA0`, zone `09F77DBC`; B: player `09F77DA4`, zone `09F77DC0`)
- * carry the expected nine-bit value and selector, 1 otherwise. Entry B is skipped (0) when `09F77DA8` is nonzero
- * once A matched. The scratch registers the original leaves behind are reproduced. */
+uint32_t decodeSelector(uint32_t selectorByte) {
+    return (selectorByte >> 5) & 3;
+}
+
+// Return 1 on the first mismatch. A uses one expected pair, B uses
+// zone-indexed expectations and can be skipped only after A matches.
+// Keep the two register sequences separate: their early exits differ.
 void overridePairGate(SwapCtx &x) {
     const uint32_t records = x.moved(kDuelPlayerRecords, kModuleBase);
-    const uint32_t productA = (word(x, kTargetOverridePlayerA) & 1) * kPlayerRecordStride;
+    const uint32_t playerOffsetA = (word(x, kTargetOverridePlayerA) & 1) * kPlayerRecordStride;
     x.c->r[3] = kPlayerRecordStride;
     x.c->hi = 0;
-    x.c->lo = productA;
+    x.c->lo = playerOffsetA;
     x.c->r[2] = records;
-    x.c->r[7] = records + productA;
+    x.c->r[7] = records + playerOffsetA;
     const uint32_t zoneA = word(x, kTargetOverrideZoneA);
     const uint32_t expectedA = word(x, kExpectedA);
     x.c->r[6] = expectedA;
-    const uint32_t slotA = records + productA + zoneA * kFieldCardSlotStride + kFieldSlotsInRecord;
-    uint32_t low = 0;
-    uint32_t value = nineBit(x, slotA, low);
-    x.c->r[5] = low;
-    x.c->r[4] = value;
-    if (expectedA != value) { x.ret(1); return; }
-    uint32_t raw = 0;
-    const uint32_t selector = selectorByte(x, records, expectedA, raw);
-    const uint32_t selectorA = word(x, kSelectorA);
-    x.c->r[5] = raw;
-    x.c->r[6] = selectorA;
-    x.c->r[4] = selector;
-    if (selectorA != selector) { x.ret(1); return; }
+    const uint32_t slotA = records + playerOffsetA + zoneA * kFieldCardSlotStride + kFieldSlotsInRecord;
+    const auto valueA = readSlotValueParts(x, slotA);
+    x.c->r[5] = valueA.lowBit;
+    x.c->r[4] = valueA.combined();
+    if (expectedA != valueA.combined()) {
+        x.ret(1);
+        return;
+    }
+
+    const uint32_t rawSelectorA = readSelectorByte(x, records, expectedA);
+    const uint32_t actualSelectorA = decodeSelector(rawSelectorA);
+    const uint32_t expectedSelectorA = word(x, kSelectorA);
+    x.c->r[5] = rawSelectorA;
+    x.c->r[6] = expectedSelectorA;
+    x.c->r[4] = actualSelectorA;
+    if (expectedSelectorA != actualSelectorA) {
+        x.ret(1);
+        return;
+    }
+
     x.c->r[4] = next_callbacks::upperAddress(x, offsetOf(kSkipB));
     const uint32_t skip = word(x, kSkipB);
     x.c->r[4] = skip;
-    if (skip != 0) { x.ret(0); return; }
+    if (skip != 0) {
+        x.ret(0);
+        return;
+    }
+
     const uint32_t zoneB = word(x, kTargetOverrideZoneB);
-    const uint32_t productB = (word(x, kTargetOverridePlayerB) & 1) * kPlayerRecordStride;
-    const uint32_t zoneBytes = zoneB << 2;
-    x.c->r[6] = records + productB + zoneB * kFieldCardSlotStride;
-    x.c->r[7] = zoneBytes;
+    const uint32_t playerOffsetB = (word(x, kTargetOverridePlayerB) & 1) * kPlayerRecordStride;
+    const uint32_t zoneWordOffset = zoneB * 4u;
+    x.c->r[6] = records + playerOffsetB + zoneB * kFieldCardSlotStride;
+    x.c->r[7] = zoneWordOffset;
     x.c->hi = 0;
-    x.c->lo = productB;
-    const uint32_t expectedB = word(x, kExpectedBBase + zoneBytes);
+    x.c->lo = playerOffsetB;
+    const uint32_t expectedB = word(x, kExpectedBBase + zoneWordOffset);
     x.c->r[5] = expectedB;
-    const uint32_t slotB = records + productB + zoneB * kFieldCardSlotStride + kFieldSlotsInRecord;
-    value = nineBit(x, slotB, low);
-    x.c->r[4] = low;
-    x.c->r[3] = value;
-    if (expectedB != value) { x.ret(1); return; }
-    const uint32_t selectorB = selectorByte(x, records, expectedB, raw);
-    const uint32_t wantB = word(x, kSelectorBBase + zoneBytes);
-    x.c->r[3] = wantB;
-    x.ret(wantB == selectorB ? 0 : 1);
+    const uint32_t slotB = records + playerOffsetB + zoneB * kFieldCardSlotStride + kFieldSlotsInRecord;
+    const auto valueB = readSlotValueParts(x, slotB);
+    x.c->r[4] = valueB.lowBit;
+    x.c->r[3] = valueB.combined();
+    if (expectedB != valueB.combined()) {
+        x.ret(1);
+        return;
+    }
+
+    const uint32_t actualSelectorB = decodeSelector(readSelectorByte(x, records, expectedB));
+    const uint32_t expectedSelectorB = word(x, kSelectorBBase + zoneWordOffset);
+    x.c->r[3] = expectedSelectorB;
+    x.ret(expectedSelectorB == actualSelectorB ? 0 : 1);
 }
 
 // clang-format off
