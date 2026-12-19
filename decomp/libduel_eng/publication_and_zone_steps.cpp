@@ -2,13 +2,13 @@
 #include "callback_frame.h"
 #include "card_descriptor.h"
 #include "native_call.h"
+#include "zone_traversal.h"
 namespace {
 using namespace duel_eng;
 namespace ctx = duel_eng::next_callbacks;
 namespace fn {
 constexpr uint32_t Publish = offsetOf(0x09F62D88);
 constexpr uint32_t Poll = offsetOf(0x09F62DD0);
-constexpr uint32_t Coordinate = offsetOf(0x09F240B4);
 } // namespace fn
 constexpr uint32_t kPublicationCounter = 0x10D8D0;
 constexpr uint32_t kUnknownPublicationFlag = 0x10D8CC;
@@ -135,42 +135,17 @@ void advancePublication3B(SwapCtx &x) {
                   {0x09F41B44, 0x09F41B64});
 }
 
-/** Traverse the initial owner's record using a freshly read UNSIGNED count on
- * every iteration. Forward full original owner, coordinate kind and index to
- * the native provider, retaining its result/clobbers. Zero count preserves r2.
- * Provider mutations may grow or shrink the remaining work; never cache/clamp
- * the count or reselect the side from a clobbered argument register. */
-void visitLiveZoneCoordinates(SwapCtx &x, ZoneStorage zone, uint32_t coordinate,
-                              uint32_t returnSite) {
-  CallbackFrame<3> frame(x);
-  const uint32_t owner = x.arg(0);
-  x.c->r[17] = owner;
-  const uint32_t stride = (owner & 1u) * kPlayerRecordStride;
-  x.c->hi = 0;
-  x.c->lo = stride;
-  x.c->r[4] = stride;
-  x.c->r[16] = 0;
-  const uint32_t record = x.c->r[18] = descriptorPlayerRecord(x, owner);
-  uint32_t index = 0;
-  while ((x.c->r[3] = index < zoneCount(x, record, zone))) {
-    x.c->r[4] = owner;
-    x.c->r[5] = coordinate;
-    x.c->r[6] = index;
-    ctx::callAt(x, fn::Coordinate, offsetOf(returnSite));
-    x.c->r[16] = ++index;
-  }
-}
 /** Coordinate12 traverses the extra-deck count at record+18. */
 void visitExtraDeckCoordinates(SwapCtx &x) {
-  visitLiveZoneCoordinates(x, kExtraDeckStorage, 12, 0x09F18C74);
+  zone_traversal::visitLive(x, {kExtraDeckStorage, 12, 0x09F18C74, zone_traversal::Side::Own, 0});
 }
 /** Coordinate14 traverses the graveyard count at record+14. */
 void visitGraveyardCoordinates(SwapCtx &x) {
-  visitLiveZoneCoordinates(x, kGraveyardStorage, 14, 0x09F1B890);
+  zone_traversal::visitLive(x, {kGraveyardStorage, 14, 0x09F1B890, zone_traversal::Side::Own, 0});
 }
 /** Coordinate15 traverses the native count at record+1C with identical ABI. */
 void visitCoordinate15Entries(SwapCtx &x) {
-  visitLiveZoneCoordinates(x, kBanishedStorage, 15, 0x09F1DEA4);
+  zone_traversal::visitLive(x, {kBanishedStorage, 15, 0x09F1DEA4, zone_traversal::Side::Own, 0});
 }
 // clang-format off
 SwapReg r01({"libduel_eng.AdvancePublication01","libduel_eng",offsetOf(0x09F4103C),advancePublication01});
