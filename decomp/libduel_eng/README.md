@@ -262,3 +262,5 @@ Ten [related callback gates](../../docs/tf1effects/RELATED_CALLBACK_GATES.md) co
 The [protocol24/25 amount requests](../../docs/tf1effects/AMOUNT_REQUESTS.md) preserve ordered card gates, signed packet bounds, native delegation and notification payload stack residue. Their all-register original-instruction tests remain distinct from game runtime coverage.
 
 Eight [short context steps](../../docs/tf1effects/SHORT_CONTEXT_STEPS.md) preserve temporary guest-context construction, signed thresholds, physical-coordinate forwarding, fresh serial/owner reads and a mutable three-coordinate loop. Native provider contracts and gameplay coverage remain distinct.
+
+Ten [context threshold/query chains](../../docs/tf1effects/CONTEXT_THRESHOLD_CHAINS.md) preserve full-word turn checks, independent count bounds, mutable five-slot scans, physical coordinate14 requests and fresh provider-driven context reads. Per-root ABI contracts and bounded original-instruction fixtures are documented separately from runtime reach.
