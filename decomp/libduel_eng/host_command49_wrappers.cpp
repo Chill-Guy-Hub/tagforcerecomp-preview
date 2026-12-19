@@ -55,6 +55,20 @@ void publishSelector11(SwapCtx &x) { tailPublish(x, 11, 0, 0); }
 /** Selector 12: word0 = argument 0, word1 = 0. */
 void publishSelector12(SwapCtx &x) { tailPublish(x, 12, x.arg(0), 0); }
 
+/** Selector 10: word0 = argument 0; word1 packs argument 1 (low half) and a
+ * 16-bit value built from argument 2's low nibble (with bit 4 set) and
+ * argument 3's low byte in bits 8..15. r2 keeps argument 1's low half and r3
+ * the packed value shifted into the high half. */
+void publishSelector10(SwapCtx &x) {
+    const uint32_t packed = ((x.arg(2) & 0xF) | 0x10) | ((x.arg(3) & 0xFF) << 8);
+    const uint32_t low = x.arg(1) & kLow16, high = packed << 16;
+    x.c->r[2] = low;
+    x.c->r[3] = high;
+    tailPublish(x, 10, x.arg(0), low | high);
+}
+/** Selector 13: forwards arguments 0 and 1 unchanged. */
+void publishSelector13(SwapCtx &x) { tailPublish(x, 13, x.arg(0), x.arg(1)); }
+
 // clang-format off
 SwapReg rS1({"libduel_eng.PublishCommand49Selector1","libduel_eng",offsetOf(0x09EB1138),publishSelector1});
 SwapReg rS2({"libduel_eng.PublishCommand49Selector2","libduel_eng",offsetOf(0x09EB114C),publishSelector2});
@@ -66,5 +80,7 @@ SwapReg rS9F({"libduel_eng.PublishCommand49Selector9Flagged","libduel_eng",offse
 SwapReg rS9P({"libduel_eng.PublishCommand49Selector9Packed","libduel_eng",offsetOf(0x09EB1328),publishSelector9Packed});
 SwapReg rS11({"libduel_eng.PublishCommand49Selector11","libduel_eng",offsetOf(0x09EB13C0),publishSelector11});
 SwapReg rS12({"libduel_eng.PublishCommand49Selector12","libduel_eng",offsetOf(0x09EB13D4),publishSelector12});
+SwapReg rS10({"libduel_eng.PublishCommand49Selector10","libduel_eng",offsetOf(0x09EB1348),publishSelector10});
+SwapReg rS13({"libduel_eng.PublishCommand49Selector13","libduel_eng",offsetOf(0x09EB13E8),publishSelector13});
 // clang-format on
 } // namespace
