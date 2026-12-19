@@ -32,6 +32,29 @@ with the context at +24), the return site after every non-tail call, the scratch
 in r1/r2/r3 and the callee-saved registers visible to the routine, and that r8..r11 are
 forwarded untouched. A tail wrapper's result and registers are the routine's own.
 
+## Second group: mode-two and context-building forms
+
+Seven more complete functions of the same family (the first slot probe calls the already-merged
+`09F358C0` tail wrapper, `RequestDestructionMask`, which is not repeated here). "Context" below is a zeroed 24-byte block on the wrapper's own stack frame
+(48 bytes: return address at +12, s0 at +8 where used, context at +24), with bit 0 of its byte 2 set from a
+side argument and, where noted, its first halfword set from an argument.
+
+| EU root | Offset | Bytes | Replacement | Behaviour |
+| --- | --- | --- | --- | --- |
+| 09F35970 | CA170 | 60 | GraveyardModeTwoAcceptsSlot | (ctx, side, slot): calls 09F358C0 with the slot bit; true if the bit is accepted |
+| 09F358CC | CA0CC | 96 | GraveyardModeTwoWithContext | (flag, halfword, mask): stack context with first halfword = arg1, calls (0x0E, 2) |
+| 09F35AFC | CA2FC | 124 | BanishedAcceptsSlotWithContext | (side, slot, flags): stack context, destination 0x0F, flags = arg2 |
+| 09F35D78 | CA578 | 132 | HandAcceptsSlotWithContext | (side, slot, other, halfword): context flag bit (side ^ other) & 1, destination 0x0B |
+| 09F35E9C | CA69C | 132 | DeckTopAcceptsSlotWithContext | same shape, destination 0x0D |
+| 09F360C8 | CA8C8 | 132 | GraveyardAcceptsSlotWithContext | same shape, destination 0x0E |
+| 09F35F20 | CA720 | 132 | DeckTopAcceptsSlotMatchingFlag | (ctx, side, slot): flags 0x40000 when bit 13 of the slot's first halfword equals arg1, else 0; destination 0x0D |
+
+The slot argument of `DeckTopAcceptsSlotMatchingFlag` indexes the 20-byte slot table without masking, as the
+original does; the test keeps it in 0..31. The same oracle method is used as above (separate script
+`tools/test/tf1effects/mass_action_context_wrappers/`): 4,096 comparisons per root (2,048 per base), all
+instruction offsets visited, UBSan trap run of 1,024 per root, and a deliberate change of the 0x40000 flag
+was detected. The first group's test was re-run unchanged against the extended file.
+
 ## Reproduction and bounded evidence
 
 ```sh
@@ -70,3 +93,6 @@ left out; see the known replay limits of the local environment) and with swaps o
 captures are byte-identical and no `TF_DECOMP_VERIFY` mismatch was logged, but **none of the ten
 functions was called in any of the four sessions**, so this is a build/link and non-regression
 check only, not behavioral evidence for these functions.
+
+For the second group the same four sessions were replayed again with the extended file linked: captures
+remained byte-identical with zero verify mismatches, and none of the seven functions was called either.
