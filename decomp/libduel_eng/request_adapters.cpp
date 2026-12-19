@@ -1,5 +1,5 @@
 /* EU request phase/wait adapters. Keep native request and host call boundaries. */
-#include "duel_data.h"
+#include "effect_context.h"
 
 namespace {
 constexpr const char *MODULE = "libduel_eng";
@@ -8,12 +8,9 @@ constexpr uint32_t kWriteSetupKey = 0x48574, kHostCall = 0xF7588;
 constexpr uint32_t kRequestState = 0x10D8CC, kWaitCounter = 0x10D8D0;
 constexpr uint32_t kRequestParameter = 0x10D0C2;
 
-uint32_t callRequest(SwapCtx &x, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
-    return x.callLocal(fn, a0, a1, a2, a3, x.arg(4), x.arg(5), x.arg(6), x.arg(7));
-}
 /* Native tail adapters: replace a0 only, leaving the other arguments intact. */
 template<uint32_t Phase> void requestPhase(SwapCtx &x) {
-    x.ret(callRequest(x, kPhaseRequest, Phase, x.arg(1), x.arg(2), x.arg(3)));
+    x.ret(duel_eng::contextCall(x, kPhaseRequest, Phase, x.arg(1), x.arg(2), x.arg(3)));
 }
 SwapReg reg_Phase0({"libduel_eng.RequestPhase0", MODULE, 0xD5AEC, requestPhase<0>});
 SwapReg reg_Phase1({"libduel_eng.RequestPhase1", MODULE, 0xD5AF4, requestPhase<1>});
@@ -25,8 +22,10 @@ SwapReg reg_Phase5({"libduel_eng.RequestPhase5", MODULE, 0xD5B14, requestPhase<5
 /* Check flag 5; when clear, write key 10=0 before clearing request state. */
 void swap_WaitForFlag5(SwapCtx &x) {
     GuestStack frame(x, 16);
-    if (callRequest(x, kRequestFlag, 5, x.arg(1), x.arg(2), x.arg(3))) return;
-    callRequest(x, kWriteSetupKey, 10, 0, x.arg(2), x.arg(3));
+    const uint32_t pending = duel_eng::contextCall(x, kRequestFlag, 5, x.arg(1), x.arg(2), x.arg(3));
+    if (pending != 0)
+        return;
+    duel_eng::contextCall(x, kWriteSetupKey, 10, 0, x.arg(2), x.arg(3));
     x.at<uint32_t>(x.addr(kRequestState)) = 0;
 }
 SwapReg reg_WaitForFlag5({"libduel_eng.WaitForRequestFlag5", MODULE, 0xD5B1C, swap_WaitForFlag5});
@@ -46,7 +45,7 @@ void swap_ForwardHostRequest36(SwapCtx &x) {
     GuestStack frame(x, 16);
     // MIPS HI16 is rounded for the signed LO16, even at an unaligned base.
     x.ret((x.addr(kRequestParameter) + 0x8000u) & 0xFFFF0000u);
-    callRequest(x, kHostCall, 0x36, x.at<uint16_t>(x.addr(kRequestParameter)), 0, 0);
+    duel_eng::contextCall(x, kHostCall, 0x36, x.at<uint16_t>(x.addr(kRequestParameter)), 0, 0);
     x.at<uint32_t>(x.addr(kRequestState)) = 0;
 }
 SwapReg reg_ForwardHostRequest36({"libduel_eng.ForwardHostRequest36", MODULE, 0xD6580, swap_ForwardHostRequest36});

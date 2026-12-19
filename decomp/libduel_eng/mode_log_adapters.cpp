@@ -1,5 +1,5 @@
 /* EU mode, log and Deck-setup adapters; preserve native width and pointer semantics. */
-#include "duel_data.h"
+#include "effect_context.h"
 
 namespace {
 using namespace duel_eng;
@@ -10,9 +10,6 @@ constexpr uint32_t kRangeWord = 0x10D8E0, kPlayerWord2C = 0x10E518;
 constexpr uint32_t kLogMode = 0x112804, kLogCursor = 0x112808, kLogPointer = 0x11280C;
 constexpr uint32_t kDeckBufferBase = 0x10C080, kDeckBufferOffset = 20, kDeckBufferSize = 264;
 constexpr uint32_t kCopyBytes = 0xF7650, kDeckStartState = 0x112284, kStartFromState = 0x45ED8, kStartDefault = 0x45CF4;
-uint32_t callMode(SwapCtx &x, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
-    return x.callLocal(fn, a0, a1, a2, a3, x.arg(4), x.arg(5), x.arg(6), x.arg(7));
-}
 void swap_SetDuelModeFlag(SwapCtx &x) {
     const uint32_t mask = 1u << (x.arg(0)&31u);
     auto &flags = x.at<uint32_t>(x.addr(kModeBits));
@@ -24,7 +21,7 @@ void swap_SeekLogIfRequestMatches(SwapCtx &x) {
     GuestStack frame(x, 16);
     const uint32_t value = x.at<uint32_t>(x.addr(kLogSeekValue));
     if (value == x.at<uint16_t>(x.addr(kRequestSeekValue)))
-        callMode(x, kSeek, value, x.arg(1), x.arg(2), x.arg(3));
+        duel_eng::contextCall(x, kSeek, value, x.arg(1), x.arg(2), x.arg(3));
     x.at<uint32_t>(x.addr(kRequestState)) = 0;
 }
 SwapReg reg_SeekLogIfRequestMatches({"libduel_eng.SeekLogIfRequestMatches", MODULE, 0xD6658, swap_SeekLogIfRequestMatches});
@@ -60,13 +57,15 @@ SwapReg reg_FinalizeLog({"libduel_eng.FinalizeNativeLog", MODULE, 0xF7554, swap_
 void swap_CopyDeckSetupBuffer(SwapCtx &x) {
     const uint32_t record = x.addr(kDeckBufferBase)+x.arg(0)*kDeckBufferSize;
     x.ret(record);
-    x.ret(callMode(x, kCopyBytes, record+kDeckBufferOffset, x.arg(1), kDeckBufferSize, x.arg(3)));
+    x.ret(duel_eng::contextCall(x, kCopyBytes, record+kDeckBufferOffset, x.arg(1), kDeckBufferSize, x.arg(3)));
 }
 SwapReg reg_CopyDeckSetupBuffer({"libduel_eng.CopyDeckSetupBuffer", MODULE, 0xF6AFC, swap_CopyDeckSetupBuffer});
 void swap_StartDeckSetup(SwapCtx &x) {
     GuestStack frame(x, 16);
-    if (x.arg(0)) x.ret(callMode(x, kStartFromState, x.addr(kDeckStartState), x.arg(1), x.arg(2), x.arg(3)));
-    else x.ret(callMode(x, kStartDefault, 0, x.arg(1), x.arg(2), x.arg(3)));
+    const bool useSavedState = x.arg(0) != 0;
+    const uint32_t entry = useSavedState ? kStartFromState : kStartDefault;
+    const uint32_t state = useSavedState ? x.addr(kDeckStartState) : 0;
+    x.ret(duel_eng::contextCall(x, entry, state, x.arg(1), x.arg(2), x.arg(3)));
 }
 SwapReg reg_StartDeckSetup({"libduel_eng.StartDeckSetup", MODULE, 0xF6BB4, swap_StartDeckSetup});
 } // namespace
