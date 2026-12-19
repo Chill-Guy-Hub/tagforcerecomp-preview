@@ -41,7 +41,7 @@ is the recorder's third argument and "halfword1" its fourth.
 
 The turn-player word read by selector 17 is the same module global named `kTurnPlayer`
 in `next_callbacks.h`. Selector 11 and 18 pack the two bytes in the opposite order to
-selector 8 of the first group. Eight further functions of the same family remain
+selector 8 of the first group. Other functions of the same family (the larger flag-building callers) remain
 outside these twenty.
 
 ## Reproduction and bounded evidence
