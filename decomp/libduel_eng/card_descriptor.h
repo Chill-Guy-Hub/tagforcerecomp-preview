@@ -70,6 +70,21 @@ inline void swapDescriptor(SwapCtx &x, uint32_t first, uint32_t second, uint32_t
     x.ret(nativeR2);
     descriptorCall(x, descriptor_fn::SwapWord, first, second);
 }
+// Count entries rather than occupied field slots. ID zero still reaches
+// the predicate. A native callback can resize the zone during the scan.
+template <typename Matches>
+inline uint32_t countZoneCards(SwapCtx &x, ZoneStorage zone, uint32_t frameBytes, Matches matches) {
+    const uint32_t record = descriptorPlayerRecord(x, x.arg(0));
+    GuestStack frame(x, frameBytes);
+    uint32_t count = 0;
+    for (uint32_t index = 0; index < zoneCount(x, record, zone); ++index) {
+        const uint32_t address = descriptorAddress(record, zone, index);
+        if (matches(descriptorCardId(x, address)))
+            ++count;
+    }
+    return count;
+}
+
 inline uint32_t findImportedProperty(SwapCtx &x, ZoneStorage zone) {
     const uint32_t record = descriptorPlayerRecord(x, x.arg(0)), property = x.arg(1);
     GuestStack frame(x, 16);

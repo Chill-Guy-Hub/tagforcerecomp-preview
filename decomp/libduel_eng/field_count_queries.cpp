@@ -38,8 +38,12 @@ void swap_MinimumNonzeroAcrossPlayers(SwapCtx &x) {
     GuestStack frame(x, 16);
     const uint32_t first = descriptorCall(x, field_query_fn::MinimumNonzero, 0, criterion);
     const uint32_t second = descriptorCall(x, field_query_fn::MinimumNonzero, 1, criterion);
-    x.ret(!first ? second : !second ? first :
-          (static_cast<int32_t>(first) < static_cast<int32_t>(second) ? first : second));
+    if (first == 0 || second == 0) {
+        x.ret(first == 0 ? second : first);
+        return;
+    }
+    const bool firstIsSmaller = static_cast<int32_t>(first) < static_cast<int32_t>(second);
+    x.ret(firstIsSmaller ? first : second);
 }
 SwapReg reg_MinimumNonzeroAcrossPlayers({"libduel_eng.MinimumNonzeroAcrossPlayers", MODULE,
     offsetOf(0x09F4D0D4), swap_MinimumNonzeroAcrossPlayers});
@@ -85,20 +89,32 @@ SwapReg reg_HasFieldCard12BE({"libduel_eng.HasFieldCard12BE", MODULE,
 
 /* a0=player. Compare full requested words to raw slot halfwords; do not
  * normalize the native position/visibility fields to Boolean. */
-uint32_t countMonsterSlotFields(SwapCtx &x, bool match08, bool match06) {
+template <typename Matches>
+uint32_t countOccupiedMonsters(SwapCtx &x, Matches matches) {
     const uint32_t record = descriptorPlayerRecord(x, x.arg(0));
-    const uint32_t first = x.arg(1), second = x.arg(2);
     uint32_t count = 0;
-    for (uint32_t i = 0; i < kMonsterSlots; ++i) {
-        const auto &slot = querySlot(x, record, i);
-        if (occupied(slot) && (!match08 || slot.unknown08 == first) &&
-            (!match06 || slot.unknown06 == (match08 ? second : first))) ++count;
+    for (uint32_t index = 0; index < kMonsterSlots; ++index) {
+        const auto &slot = querySlot(x, record, index);
+        if (occupied(slot) && matches(slot))
+            ++count;
     }
     return count;
 }
-void swap_CountMonsterSlotFields(SwapCtx &x) { x.ret(countMonsterSlotFields(x, true, true)); }
-void swap_CountMonsterSlotField08(SwapCtx &x) { x.ret(countMonsterSlotFields(x, true, false)); }
-void swap_CountMonsterSlotField06(SwapCtx &x) { x.ret(countMonsterSlotFields(x, false, true)); }
+
+void swap_CountMonsterSlotFields(SwapCtx &x) {
+    const uint32_t faceUpValue = x.arg(1), defenseValue = x.arg(2);
+    x.ret(countOccupiedMonsters(x, [&](const FieldCardSlot &slot) {
+        return slot.unknown08 == faceUpValue && slot.unknown06 == defenseValue;
+    }));
+}
+void swap_CountMonsterSlotField08(SwapCtx &x) {
+    const uint32_t expected = x.arg(1);
+    x.ret(countOccupiedMonsters(x, [&](const FieldCardSlot &slot) { return slot.unknown08 == expected; }));
+}
+void swap_CountMonsterSlotField06(SwapCtx &x) {
+    const uint32_t expected = x.arg(1);
+    x.ret(countOccupiedMonsters(x, [&](const FieldCardSlot &slot) { return slot.unknown06 == expected; }));
+}
 SwapReg reg_CountMonsterSlotFields({"libduel_eng.CountMonsterSlotFields", MODULE,
     offsetOf(0x09F4DE28), swap_CountMonsterSlotFields});
 SwapReg reg_CountMonsterSlotField08({"libduel_eng.CountMonsterSlotField08", MODULE,
