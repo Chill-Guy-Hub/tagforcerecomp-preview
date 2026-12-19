@@ -22,8 +22,12 @@ void swap_DrawOneDescriptor(SwapCtx &x) {
     const uint32_t player = x.arg(0);
     GuestStack frame(x, kScratchFrame);
     const uint32_t descriptor = frame.addr() + kScratchOffset;
-    if (contextCall(x, fn::RemoveDeckDescriptor, player, 0, descriptor, x.arg(3)))
-        x.ret(contextCall(x, fn::AddHandDescriptor, player, descriptor, x.arg(2), x.arg(3)));
+    const uint32_t removed = contextCall(x, fn::RemoveDeckDescriptor, player, 0, descriptor, x.arg(3));
+    if (removed == 0)
+        return;
+
+    // Forward the descriptor written by removal and its live trailing arguments.
+    x.ret(contextCall(x, fn::AddHandDescriptor, player, descriptor, x.arg(2), x.arg(3)));
 }
 SwapReg reg_DrawOneDescriptor({"libduel_eng.DrawOneDescriptor", MODULE, 0xDFAD0, swap_DrawOneDescriptor});
 

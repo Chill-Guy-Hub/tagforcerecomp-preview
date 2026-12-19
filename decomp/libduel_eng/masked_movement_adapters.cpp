@@ -31,18 +31,27 @@ SwapReg reg_RequestAlternateSingleSlot({"libduel_eng.RequestAlternateSingleSlot"
     0xCA12C, swap_RequestAlternateSingleSlot});
 
 /* Shared single-slot wrappers: preserve a3 only for destination 15. */
-template<uint32_t Destination, uint32_t Mode, bool PreserveMode = false> void requestSlot(SwapCtx &x) {
-    const uint32_t mask = maskFor(x.arg(1), x.arg(2));
+void requestSlot(SwapCtx &x, uint32_t destination, uint32_t mode) {
+    const uint32_t requested = maskFor(x.arg(1), x.arg(2));
     GuestStack frame(x, 16);
     x.ret(1);
-    x.ret((contextCall(x, fn::Move, x.arg(0), mask, Destination, PreserveMode ? x.arg(3) : Mode) & mask) != 0);
+    const uint32_t accepted = contextCall(x, fn::Move, x.arg(0), requested, destination, mode);
+    x.ret((accepted & requested) != 0);
 }
-SwapReg reg_RequestSlot15({"libduel_eng.RequestSingleSlotDestination15", MODULE, 0xCA378, requestSlot<15, 0, true>});
-SwapReg reg_RequestSlot11({"libduel_eng.RequestSingleSlotDestination11", MODULE, 0xCA534, requestSlot<11, 0>});
-SwapReg reg_RequestSlot13({"libduel_eng.RequestSingleSlotDestination13", MODULE, 0xCA608, requestSlot<13, 0>});
-SwapReg reg_RequestSlot13High({"libduel_eng.RequestSingleSlotDestination13ModeHigh", MODULE, 0xCA64C, requestSlot<13, kModeHigh>});
-SwapReg reg_RequestSlot14Mode1000({"libduel_eng.RequestSingleSlotDestination14Mode1000", MODULE, 0xCA854, requestSlot<14, kMode1000>});
-SwapReg reg_RequestSlot14({"libduel_eng.RequestSingleSlotDestination14", MODULE, 0xCA94C, requestSlot<14, 0>});
+
+void requestBanished(SwapCtx &x) { requestSlot(x, 15, x.arg(3)); }
+void requestHand(SwapCtx &x) { requestSlot(x, 11, 0); }
+void requestDeckTop(SwapCtx &x) { requestSlot(x, 13, 0); }
+void requestDeckTopHigh(SwapCtx &x) { requestSlot(x, 13, kModeHigh); }
+void requestGraveyard1000(SwapCtx &x) { requestSlot(x, kGraveyardDestination, kMode1000); }
+void requestGraveyard(SwapCtx &x) { requestSlot(x, kGraveyardDestination, 0); }
+
+SwapReg reg_RequestSlot15({"libduel_eng.RequestSingleSlotDestination15", MODULE, 0xCA378, requestBanished});
+SwapReg reg_RequestSlot11({"libduel_eng.RequestSingleSlotDestination11", MODULE, 0xCA534, requestHand});
+SwapReg reg_RequestSlot13({"libduel_eng.RequestSingleSlotDestination13", MODULE, 0xCA608, requestDeckTop});
+SwapReg reg_RequestSlot13High({"libduel_eng.RequestSingleSlotDestination13ModeHigh", MODULE, 0xCA64C, requestDeckTopHigh});
+SwapReg reg_RequestSlot14Mode1000({"libduel_eng.RequestSingleSlotDestination14Mode1000", MODULE, 0xCA854, requestGraveyard1000});
+SwapReg reg_RequestSlot14({"libduel_eng.RequestSingleSlotDestination14", MODULE, 0xCA94C, requestGraveyard});
 
 /* Unlike the Boolean wrappers, retain the intersection itself. */
 void swap_RequestMask14Mode1000(SwapCtx &x) {

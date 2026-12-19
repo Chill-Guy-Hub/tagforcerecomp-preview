@@ -1,7 +1,9 @@
 /* EU effect list adapters. Keep the existing linked-list search/count entry points. */
-#include "duel_data.h"
+#include "effect_context.h"
 
 namespace {
+
+
 using namespace duel_eng;
 constexpr const char *MODULE = "libduel_eng";
 constexpr uint32_t kSourceQuery = 0xD9A5C, kFindEntry = 0xDAAC8;
@@ -14,9 +16,6 @@ uint32_t slotHeadAddress(SwapCtx &x) {
     return x.addr(kSlotHeadOffset) + (x.arg(0) & 1u)*kPlayerRecordStride + x.arg(1)*kFieldCardSlotStride;
 }
 uint32_t listHeadAddress(SwapCtx &x) { return x.addr(kListHeadOffset) + x.arg(0)*4; }
-uint32_t callList(SwapCtx &x, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2) {
-    return x.callLocal(fn, a0, a1, a2, x.arg(3), x.arg(4), x.arg(5), x.arg(6), x.arg(7));
-}
 /* Source query tail adapters differ only in mode, with a4/a5 cleared. */
 template<uint32_t Mode> void querySlotSource(SwapCtx &x) {
     const uint32_t head = slotHeadAddress(x);
@@ -31,14 +30,16 @@ SwapReg reg_QuerySlotAffected({"libduel_eng.QuerySlotEffectSourceMode1", MODULE,
 template<uint32_t Fn> void countSlotEntries(SwapCtx &x) {
     const uint32_t head = slotHeadAddress(x);
     x.ret(head);
-    x.ret(callList(x, Fn, x.at<uint16_t>(head), x.arg(2), Fn == kCountEntries ? x.arg(2) : x.arg(3)));
+    const uint32_t effectCode = x.arg(2);
+    const uint32_t filter = Fn == kCountEntries ? effectCode : x.arg(3);
+    x.ret(duel_eng::callWithThreeArguments(x, Fn, x.at<uint16_t>(head), effectCode, filter));
 }
 SwapReg reg_CountSlotEntries({"libduel_eng.CountFieldSlotEffectEntries", MODULE, 0xDAD10, countSlotEntries<kCountEntries>});
 SwapReg reg_CountSlotByKind({"libduel_eng.CountFieldSlotEffectsByKind", MODULE, 0xDAD48, countSlotEntries<kCountByKind>});
 SwapReg reg_CountSlotByValue({"libduel_eng.CountFieldSlotEffectsByValue", MODULE, 0xDAD84, countSlotEntries<kCountByValue>});
 
 uint32_t effectValue(SwapCtx &x, uint32_t head) {
-    const uint32_t entry = callList(x, kFindEntry, head, x.arg(1), x.arg(2));
+    const uint32_t entry = duel_eng::callWithThreeArguments(x, kFindEntry, head, x.arg(1), x.arg(2));
     return entry ? x.at<uint16_t>(entry+4) : kNoEffectValue;
 }
 void swap_ReadCardEffectValue(SwapCtx &x) {
@@ -50,7 +51,7 @@ void swap_HasListEffect(SwapCtx &x) {
     GuestStack frame(x, 16);
     const uint32_t address = listHeadAddress(x);
     x.ret(address);
-    x.ret(callList(x, kFindEntry, x.at<uint16_t>(address), x.arg(1), x.arg(2)) != 0);
+    x.ret(duel_eng::callWithThreeArguments(x, kFindEntry, x.at<uint16_t>(address), x.arg(1), x.arg(2)) != 0);
 }
 SwapReg reg_HasListEffect({"libduel_eng.HasIndexedListEffect", MODULE, 0xDB1D0, swap_HasListEffect});
 void swap_ReadListEffectValue(SwapCtx &x) {
@@ -63,7 +64,7 @@ SwapReg reg_ReadListEffectValue({"libduel_eng.ReadIndexedListEffectValue", MODUL
 void swap_CountListEffects(SwapCtx &x) {
     const uint32_t address = listHeadAddress(x);
     x.ret(address);
-    x.ret(callList(x, kCountEntries, x.at<uint16_t>(address), x.arg(1), x.arg(2)));
+    x.ret(duel_eng::callWithThreeArguments(x, kCountEntries, x.at<uint16_t>(address), x.arg(1), x.arg(2)));
 }
 SwapReg reg_CountListEffects({"libduel_eng.CountIndexedListEffects", MODULE, 0xDB238, swap_CountListEffects});
 

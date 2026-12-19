@@ -46,6 +46,12 @@ inline uint32_t contextCall(SwapCtx &x, uint32_t fn, uint32_t a0, uint32_t a1,
                             uint32_t a2, uint32_t a3) {
     return x.callLocal(fn, a0, a1, a2, a3, x.arg(4), x.arg(5), x.arg(6), x.arg(7));
 }
+// Replace only the first three arguments. The fourth remains live, even
+// when a previous callback has changed it.
+inline uint32_t callWithThreeArguments(SwapCtx &x, uint32_t callee, uint32_t first, uint32_t second, uint32_t third) {
+    return duel_eng::contextCall(x, callee, first, second, third, x.arg(3));
+}
+
 inline uint32_t normalizeEffectSerial(SwapCtx &x, uint32_t request, uint32_t serial) {
     if ((serial & 0xFFFFu) >> 1)
         return serial;

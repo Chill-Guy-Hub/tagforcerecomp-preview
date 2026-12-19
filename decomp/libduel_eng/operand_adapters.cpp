@@ -81,14 +81,16 @@ void swap_AppendSelectedOperandAndRequest(SwapCtx &x) {
     auto &count = x.at<uint8_t>(context + kOperandCount);
     if (count < kInlineCapacity) {
         contextCall(x, fn::AppendPacked, context, side, zone, key);
+    } else if (count == kInlineCapacity) {
+        // Snapshot the ring position once, on the first overflow only.
+        const uint32_t token = x.at<uint32_t>(x.addr(kOverflowTokenWord));
+        x.ret(token);
+        x.at<uint16_t>(context + kOverflowTokenOffset) = static_cast<uint16_t>(token);
     } else {
-        x.ret(kInlineCapacity);
-        if (count == kInlineCapacity) {
-            const uint32_t token = x.at<uint32_t>(x.addr(kOverflowTokenWord));
-            x.ret(token);
-            x.at<uint16_t>(context + kOverflowTokenOffset) = uint16_t(token);
-        }
+        x.ret(kInlineCapacity); // Scratch result at the selection call.
     }
+
+    // Both calls can change the count. Use its current value at each step.
     contextCall(x, fn::EmitSelection, side, zone, key, count);
     ++count;
 }
@@ -114,13 +116,13 @@ SwapReg reg_SelectFieldTargetCoroutine({"libduel_eng.SelectFieldTargetCoroutine"
 /* Native signed index comparison and remainder, also used by the identity
  * reader. Express wrap with unsigned arithmetic; preserve negative residues. */
 uint32_t coordinateAddress(SwapCtx &x, uint32_t context, uint32_t index) {
-    if (index < kInlineCapacity || index >= 0x80000000u)
+    if (static_cast<int32_t>(index) < static_cast<int32_t>(kInlineCapacity))
         return context + kOperandStart + 2u * index;
-    const uint32_t sum = uint32_t(x.at<uint16_t>(context + kOverflowTokenOffset)) + index - kInlineCapacity;
-    uint32_t ringIndex = sum & (kRingSize - 1);
-    if ((sum & 0x80000000u) && ringIndex)
-        ringIndex -= kRingSize;
-    return x.addr(kOverflowPool) + 2u * ringIndex;
+
+    const uint32_t token = x.at<uint16_t>(context + kOverflowTokenOffset);
+    const uint32_t position = token + index - kInlineCapacity;
+    const int32_t remainder = static_cast<int32_t>(position) % static_cast<int32_t>(kRingSize);
+    return x.addr(kOverflowPool) + 2u * static_cast<uint32_t>(remainder);
 }
 void swap_ReadOperandCoordinate(SwapCtx &x) {
     const uint32_t packed = x.at<uint8_t>(coordinateAddress(x, x.arg(0), x.arg(1)));
