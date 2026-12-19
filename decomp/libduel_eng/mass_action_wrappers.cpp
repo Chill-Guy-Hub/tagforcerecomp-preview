@@ -1,6 +1,7 @@
 /* EU wrappers around the shared mass-action routine (upstream inventory label
  * "Mass action"). See docs/tf1effects/MASS_ACTION_WRAPPERS.md. */
 #include "callback_frame.h"
+#include "duel_data.h"
 #include "effect_context.h"
 #include "native_call.h"
 
@@ -11,6 +12,8 @@ namespace fn {
 // accepted. Slot bit n is (side << 4) + slot; the full routine is not part of
 // this file.
 constexpr uint32_t ApplyMassAction = offsetOf(0x09F35580);
+// Existing wrapper (RequestDestructionMask): graveyard destination with mode 2.
+constexpr uint32_t MassActionToGraveyardModeTwo = offsetOf(0x09F358C0);
 } // namespace fn
 
 // Instruction after the mass-action call in each non-tail wrapper (EU
@@ -22,6 +25,13 @@ constexpr uint32_t SlotWithoutFirstHalfword = 0x09F36210;
 constexpr uint32_t DestinationAcceptsSlot = 0x09F362B8;
 constexpr uint32_t BoundedSlot = 0x09F35AE4;
 constexpr uint32_t ReleaseMaskedCards = 0x09F36048;
+constexpr uint32_t GraveyardModeTwoProbe = 0x09F35994;
+constexpr uint32_t ModeTwoContext = 0x09F35920;
+constexpr uint32_t BanishedContextProbe = 0x09F35B60;
+constexpr uint32_t HandContextProbe = 0x09F35DE4;
+constexpr uint32_t DeckTopContextProbe = 0x09F35F08;
+constexpr uint32_t GraveyardContextProbe = 0x09F36134;
+constexpr uint32_t DeckTopSlotFlagProbe = 0x09F35F8C;
 } // namespace site
 
 // Destination codes shared with the field-action entry points (historical
@@ -35,6 +45,8 @@ enum Destination : uint32_t {
 constexpr uint32_t kNoFlags = 0;
 constexpr uint32_t kReleaseFlags = 0x1000; // historical notes: release at resolution
 constexpr uint32_t kBoundedProbeMode = 10;
+constexpr uint32_t kGraveyardModeTwo = 2;
+constexpr uint32_t kSlotFlagBit = 13; // bit of FieldCardSlot::cardIdAndFlags tested by one probe
 constexpr uint32_t kMismatchedSideFlag = 0x40000;
 constexpr uint32_t kSlotsPerSideShift = 4;
 constexpr uint32_t kBoundedSlotLimit = 11; // exclusive, signed comparison
@@ -51,6 +63,7 @@ static_assert(sizeof(TemporaryContext) == 24);
 constexpr uint32_t kTemporaryContextFrame = 48;
 constexpr uint32_t kTemporaryContextOffset = 24;
 constexpr uint32_t kSavedReturnOffset = 12;
+constexpr uint32_t kSavedS0Offset = 8;
 
 uint32_t slotIndex(uint32_t side, uint32_t slot) { return slot + (side << kSlotsPerSideShift); }
 uint32_t slotBit(uint32_t index) { return 1u << (index & 31); }
@@ -180,6 +193,112 @@ void releaseMaskedCards(SwapCtx &x) {
     x.c->r[31] = x.at<uint32_t>(frame.addr() + kSavedReturnOffset);
 }
 
+/** Stack frame of the context-building wrappers: 48 bytes with the return
+ * address at +12, optionally s0 at +8 and a 24-byte context at +24. */
+class ContextFrame {
+public:
+    ContextFrame(SwapCtx &x, bool saveS0) : x_(x), frame_(x, kTemporaryContextFrame), saveS0_(saveS0) {
+        x.at<uint32_t>(frame_.addr() + kSavedReturnOffset) = x.c->r[31];
+        if (saveS0)
+            x.at<uint32_t>(frame_.addr() + kSavedS0Offset) = x.c->r[16];
+    }
+    ~ContextFrame() {
+        x_.c->r[31] = x_.at<uint32_t>(frame_.addr() + kSavedReturnOffset);
+        if (saveS0_)
+            x_.c->r[16] = x_.at<uint32_t>(frame_.addr() + kSavedS0Offset);
+    }
+    ContextFrame(const ContextFrame &) = delete;
+    ContextFrame &operator=(const ContextFrame &) = delete;
+    uint32_t context() const { return frame_.addr() + kTemporaryContextOffset; }
+    /** Zeroes the context and sets its flag bit, leaving the scratch the
+     * originals leave in r2/r3. */
+    TemporaryContext &build(uint32_t flag) {
+        auto &block = x_.at<TemporaryContext>(context());
+        block = TemporaryContext{};
+        block.flags02 = static_cast<uint8_t>(flag & 1);
+        x_.c->r[2] = flag & 1;
+        x_.c->r[3] = flag & 1;
+        return block;
+    }
+private:
+    SwapCtx &x_;
+    GuestStack frame_;
+    bool saveS0_;
+};
+
+/** (context, side, slot): is the slot accepted through the mode-two wrapper?
+ * Arguments 2 and 3 stay live as received for that wrapper. */
+void graveyardModeTwoAcceptsSlot(SwapCtx &x) {
+    CallbackFrame<1> frame(x);
+    const uint32_t index = slotIndex(x.arg(1), x.arg(2)), bit = slotBit(index);
+    x.c->r[2] = 1;
+    x.c->r[3] = index;
+    x.c->r[16] = bit;
+    x.c->r[5] = bit;
+    x.c->r[31] = x.addr(offsetOf(site::GraveyardModeTwoProbe));
+    next_callbacks::call(x, fn::MassActionToGraveyardModeTwo);
+    x.ret((bit & x.c->r[2]) != 0);
+}
+
+/** (flag, halfword, mask): graveyard with mode 2 through a zeroed context whose
+ * first halfword is argument 1 and whose flag bit is argument 0's low bit. */
+void graveyardModeTwoWithContext(SwapCtx &x) {
+    ContextFrame frame(x, false);
+    const uint32_t flag = x.arg(0), half = static_cast<uint16_t>(x.arg(1)), mask = x.arg(2);
+    auto &block = frame.build(flag);
+    block.unknown00 = static_cast<uint16_t>(half);
+    x.ret(callMassAction(x, frame.context(), mask, DestinationGraveyard, kGraveyardModeTwo, site::ModeTwoContext));
+}
+
+/** (side, slot, flags): banished probe through a context whose flag bit is the
+ * low bit of the side. */
+void banishedAcceptsSlotWithContext(SwapCtx &x) {
+    ContextFrame frame(x, true);
+    const uint32_t index = slotIndex(x.arg(0), x.arg(1)), bit = slotBit(index);
+    x.c->r[16] = bit;
+    frame.build(x.arg(0));
+    x.ret((bit & callMassAction(x, frame.context(), bit, DestinationBanished, x.arg(2), site::BanishedContextProbe)) != 0);
+}
+
+/** (side, slot, otherSide, halfword): probe of a destination through a context
+ * with first halfword argument 3 and flag bit (side ^ otherSide) & 1. */
+void destinationAcceptsSlotWithContext(SwapCtx &x, uint32_t destination, uint32_t returnSite) {
+    ContextFrame frame(x, true);
+    const uint32_t side = x.arg(0);
+    const uint32_t index = slotIndex(side, x.arg(1)), bit = slotBit(index);
+    x.c->r[16] = bit;
+    auto &block = frame.build(side ^ x.arg(2));
+    block.unknown00 = static_cast<uint16_t>(x.arg(3));
+    x.ret((bit & callMassAction(x, frame.context(), bit, destination, kNoFlags, returnSite)) != 0);
+}
+void handAcceptsSlotWithContext(SwapCtx &x) {
+    destinationAcceptsSlotWithContext(x, DestinationHand, site::HandContextProbe);
+}
+void deckTopAcceptsSlotWithContext(SwapCtx &x) {
+    destinationAcceptsSlotWithContext(x, DestinationDeckTop, site::DeckTopContextProbe);
+}
+void graveyardAcceptsSlotWithContext(SwapCtx &x) {
+    destinationAcceptsSlotWithContext(x, DestinationGraveyard, site::GraveyardContextProbe);
+}
+
+/** (context, side, slot): deck-top probe whose flags word is 0x40000 when bit 13
+ * of the slot's first halfword equals argument 1 (the full register). */
+void deckTopAcceptsSlotMatchingFlag(SwapCtx &x) {
+    CallbackFrame<1> frame(x);
+    const uint32_t side = x.arg(1);
+    const uint32_t index = slotIndex(side, x.arg(2)), bit = slotBit(index);
+    const uint32_t offset = (side & 1) * kPlayerRecordStride;
+    const uint32_t slotAddress = x.moved(kFieldCardSlots, kModuleBase) + offset + x.arg(2) * kFieldCardSlotStride;
+    const uint32_t flag = (x.at<FieldCardSlot>(slotAddress).cardIdAndFlags >> kSlotFlagBit) & 1;
+    x.c->r[16] = bit;
+    x.c->r[7] = flag != side ? kNoFlags : kMismatchedSideFlag;
+    x.c->r[3] = x.moved(kDuelPlayerRecords, kModuleBase) + offset;
+    x.c->hi = 0;
+    x.c->lo = offset;
+    x.c->r[2] = flag;
+    x.ret((bit & callMassAction(x, x.arg(0), bit, DestinationDeckTop, x.c->r[7], site::DeckTopSlotFlagProbe)) != 0);
+}
+
 // clang-format off
 SwapReg rBanished({"libduel_eng.MassActionToBanished","libduel_eng",offsetOf(0x09F35D28),massActionToBanished});
 SwapReg rHand({"libduel_eng.MassActionToHand","libduel_eng",offsetOf(0x09F35DFC),massActionToHand});
@@ -191,5 +310,12 @@ SwapReg rGraveyardSlotNoHalf({"libduel_eng.GraveyardAcceptsSlotWithoutFirstHalfw
 SwapReg rDestinationSlot({"libduel_eng.DestinationAcceptsSlot","libduel_eng",offsetOf(0x09F36280),destinationAcceptsSlot});
 SwapReg rBoundedSlot({"libduel_eng.GraveyardAcceptsBoundedSlot","libduel_eng",offsetOf(0x09F35AA8),graveyardAcceptsBoundedSlot});
 SwapReg rRelease({"libduel_eng.ReleaseMaskedCards","libduel_eng",offsetOf(0x09F35FFC),releaseMaskedCards});
+SwapReg rModeTwoSlot({"libduel_eng.GraveyardModeTwoAcceptsSlot","libduel_eng",offsetOf(0x09F35970),graveyardModeTwoAcceptsSlot});
+SwapReg rModeTwoContext({"libduel_eng.GraveyardModeTwoWithContext","libduel_eng",offsetOf(0x09F358CC),graveyardModeTwoWithContext});
+SwapReg rBanishedContext({"libduel_eng.BanishedAcceptsSlotWithContext","libduel_eng",offsetOf(0x09F35AFC),banishedAcceptsSlotWithContext});
+SwapReg rHandContext({"libduel_eng.HandAcceptsSlotWithContext","libduel_eng",offsetOf(0x09F35D78),handAcceptsSlotWithContext});
+SwapReg rDeckTopContext({"libduel_eng.DeckTopAcceptsSlotWithContext","libduel_eng",offsetOf(0x09F35E9C),deckTopAcceptsSlotWithContext});
+SwapReg rGraveyardContext({"libduel_eng.GraveyardAcceptsSlotWithContext","libduel_eng",offsetOf(0x09F360C8),graveyardAcceptsSlotWithContext});
+SwapReg rDeckTopFlag({"libduel_eng.DeckTopAcceptsSlotMatchingFlag","libduel_eng",offsetOf(0x09F35F20),deckTopAcceptsSlotMatchingFlag});
 // clang-format on
 } // namespace
