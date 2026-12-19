@@ -56,40 +56,27 @@ SwapReg reg_FindFirstHandSpell({"libduel_eng.FindFirstHandSpell", MODULE,
 /* All counted descriptors, including ID zero, reach the native predicate.
  * Reload the count each iteration. A category value is not a Boolean. */
 void swap_CountHandClassification(SwapCtx &x) {
-    const uint32_t record = descriptorPlayerRecord(x, x.arg(0)), category = x.arg(1);
-    GuestStack frame(x, 32);
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < zoneCount(x, record, kHandStorage); ++i)
-        if (descriptorCall(x, descriptor_fn::ClassifyId,
-                descriptorCardId(x, descriptorAddress(record, kHandStorage, i))) == category)
-            ++count;
-    x.ret(count);
+    const uint32_t category = x.arg(1);
+    x.ret(countZoneCards(x, kHandStorage, 32, [&](uint32_t cardId) {
+        return descriptorCall(x, descriptor_fn::ClassifyId, cardId) == category;
+    }));
 }
 SwapReg reg_CountHandClassification({"libduel_eng.CountHandClassification", MODULE,
     query_entry::CountHandClass, swap_CountHandClassification});
 
 void swap_CountHandImportedProperty(SwapCtx &x) {
-    const uint32_t record = descriptorPlayerRecord(x, x.arg(0)), property = x.arg(1) & 0xFFFFu;
-    GuestStack frame(x, 32);
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < zoneCount(x, record, kHandStorage); ++i)
-        if (descriptorCall(x, descriptor_fn::MatchImportedProperty,
-                descriptorCardId(x, descriptorAddress(record, kHandStorage, i)), property))
-            ++count;
-    x.ret(count);
+    const uint32_t property = x.arg(1) & 0xFFFFu;
+    x.ret(countZoneCards(x, kHandStorage, 32, [&](uint32_t cardId) {
+        return descriptorCall(x, descriptor_fn::MatchImportedProperty, cardId, property) != 0;
+    }));
 }
 SwapReg reg_CountHandImportedProperty({"libduel_eng.CountHandImportedProperty", MODULE,
     query_entry::CountHandProperty, swap_CountHandImportedProperty});
 
 void swap_CountHandMonsters(SwapCtx &x) {
-    const uint32_t record = descriptorPlayerRecord(x, x.arg(0));
-    GuestStack frame(x, 16);
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < zoneCount(x, record, kHandStorage); ++i)
-        if (descriptorCall(x, descriptor_fn::IsMonsterId,
-                descriptorCardId(x, descriptorAddress(record, kHandStorage, i))))
-            ++count;
-    x.ret(count);
+    x.ret(countZoneCards(x, kHandStorage, 16, [&](uint32_t cardId) {
+        return descriptorCall(x, descriptor_fn::IsMonsterId, cardId) != 0;
+    }));
 }
 SwapReg reg_CountHandMonsters({"libduel_eng.CountHandMonsters", MODULE,
     query_entry::CountHandMonsters, swap_CountHandMonsters});

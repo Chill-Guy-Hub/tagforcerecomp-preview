@@ -11,6 +11,16 @@ constexpr uint32_t DeleteDescriptor = offsetOf(0x09F54918);
 constexpr uint32_t RotateGraveyard = offsetOf(0x09F549C0);
 constexpr uint32_t RotateBanished = offsetOf(0x09F54AB4);
 }
+// Delete shifts up to the new count. Rotation keeps the count and
+// consumes the scratch entry immediately after the last live descriptor.
+void shiftGraveyardLeft(SwapCtx &x, uint32_t record, uint32_t firstIndex) {
+    for (uint32_t destination = firstIndex; destination < zoneCount(x, record, kGraveyardStorage); ++destination) {
+        const uint32_t source = destination + 1;
+        copyDescriptor(x, descriptorAddress(record, kGraveyardStorage, destination),
+                       descriptorAddress(record, kGraveyardStorage, source), record + source * 4u);
+    }
+}
+
 /* a0=player, a1=unsigned index. Decrement count before shifting the tail.
  * An out-of-range index returns zero and leaves the array unchanged. */
 void swap_DeleteGraveyardIndex(SwapCtx &x) {
@@ -22,9 +32,7 @@ void swap_DeleteGraveyardIndex(SwapCtx &x) {
         return;
     }
     --count;
-    for (uint32_t i = index; i < count; ++i)
-        copyDescriptor(x, descriptorAddress(record, kGraveyardStorage, i),
-            descriptorAddress(record, kGraveyardStorage, i+1), record + (i+1)*4);
+    shiftGraveyardLeft(x, record, index);
     x.ret(1);
 }
 SwapReg reg_DeleteGraveyardIndex({"libduel_eng.DeleteGraveyardIndex", MODULE,
@@ -67,9 +75,7 @@ void swap_RotateGraveyardReferenceToEnd(SwapCtx &x) {
     x.c->r[7] = record;
     swapDescriptor(x, descriptorAddress(record, kGraveyardStorage, index),
         descriptorAddress(record, kGraveyardStorage, count), record + count*4);
-    for (uint32_t i = index; i < zoneCount(x, record, kGraveyardStorage); ++i)
-        copyDescriptor(x, descriptorAddress(record, kGraveyardStorage, i),
-            descriptorAddress(record, kGraveyardStorage, i+1), record + (i+1)*4);
+    shiftGraveyardLeft(x, record, index);
 }
 SwapReg reg_RotateGraveyardReferenceToEnd({"libduel_eng.RotateGraveyardReferenceToEnd", MODULE,
     grave_entry::RotateGraveyard, swap_RotateGraveyardReferenceToEnd});

@@ -8,28 +8,42 @@ namespace off_field_fn {
 constexpr uint32_t ClassifyKind = 0xFC0F8, ImportedPredicate = 0xFC2D0, ReadLevel = 0xFC100;
 }
 constexpr uint32_t kDescriptorFlag21 = 1u << 21;
-enum class Test { Equal, Nonzero, SignedAtLeast };
 
-/* Count every descriptor including ID zero; retain full-width criteria and
- * re-read the zone count after native classification calls. */
-uint32_t countClassified(SwapCtx &x, ZoneStorage zone, uint32_t fn, Test test, uint32_t frameSize) {
-    const uint32_t record = descriptorPlayerRecord(x, x.arg(0)), criterion = x.arg(1);
-    GuestStack frame(x, frameSize);
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < zoneCount(x, record, zone); ++i) {
-        const uint32_t value = descriptorCall(x, fn, descriptorCardId(x, descriptorAddress(record, zone, i)));
-        const bool match = test == Test::Equal ? value == criterion : test == Test::Nonzero ? value != 0 :
-            static_cast<int32_t>(value) >= static_cast<int32_t>(criterion);
-        if (match) ++count;
-    }
-    return count;
+// Capture the requested classification before the first callback.
+// The native classifier can overwrite argument registers between entries.
+uint32_t countMatchingClass(SwapCtx &x, ZoneStorage zone, uint32_t classifier) {
+    const uint32_t requested = x.arg(1);
+    return countZoneCards(x, zone, 32, [&](uint32_t cardId) {
+        return descriptorCall(x, classifier, cardId) == requested;
+    });
 }
-void swap_CountGraveyardClass(SwapCtx &x) { x.ret(countClassified(x, kGraveyardStorage, descriptor_fn::ClassifyId, Test::Equal, 32)); }
-void swap_CountGraveyardKind(SwapCtx &x) { x.ret(countClassified(x, kGraveyardStorage, off_field_fn::ClassifyKind, Test::Equal, 32)); }
-void swap_CountBanishedClass(SwapCtx &x) { x.ret(countClassified(x, kBanishedStorage, descriptor_fn::ClassifyId, Test::Equal, 32)); }
-void swap_CountGraveyardMonsters(SwapCtx &x) { x.ret(countClassified(x, kGraveyardStorage, descriptor_fn::IsMonsterId, Test::Nonzero, 16)); }
-void swap_CountGraveyardImportedPredicate(SwapCtx &x) { x.ret(countClassified(x, kGraveyardStorage, off_field_fn::ImportedPredicate, Test::Nonzero, 16)); }
-void swap_CountHandLevelAtLeast(SwapCtx &x) { x.ret(countClassified(x, kHandStorage, off_field_fn::ReadLevel, Test::SignedAtLeast, 32)); }
+
+void swap_CountGraveyardClass(SwapCtx &x) {
+    x.ret(countMatchingClass(x, kGraveyardStorage, descriptor_fn::ClassifyId));
+}
+void swap_CountGraveyardKind(SwapCtx &x) {
+    x.ret(countMatchingClass(x, kGraveyardStorage, off_field_fn::ClassifyKind));
+}
+void swap_CountBanishedClass(SwapCtx &x) {
+    x.ret(countMatchingClass(x, kBanishedStorage, descriptor_fn::ClassifyId));
+}
+void swap_CountGraveyardMonsters(SwapCtx &x) {
+    x.ret(countZoneCards(x, kGraveyardStorage, 16, [&](uint32_t cardId) {
+        return descriptorCall(x, descriptor_fn::IsMonsterId, cardId) != 0;
+    }));
+}
+void swap_CountGraveyardImportedPredicate(SwapCtx &x) {
+    x.ret(countZoneCards(x, kGraveyardStorage, 16, [&](uint32_t cardId) {
+        return descriptorCall(x, off_field_fn::ImportedPredicate, cardId) != 0;
+    }));
+}
+void swap_CountHandLevelAtLeast(SwapCtx &x) {
+    const auto minimumLevel = static_cast<int32_t>(x.arg(1));
+    x.ret(countZoneCards(x, kHandStorage, 32, [&](uint32_t cardId) {
+        const auto level = descriptorCall(x, off_field_fn::ReadLevel, cardId);
+        return static_cast<int32_t>(level) >= minimumLevel;
+    }));
+}
 SwapReg reg_CountGraveyardClass({"libduel_eng.CountGraveyardClassification", MODULE,
     offsetOf(0x09F4F4BC), swap_CountGraveyardClass});
 SwapReg reg_CountGraveyardKind({"libduel_eng.CountGraveyardKind", MODULE,
