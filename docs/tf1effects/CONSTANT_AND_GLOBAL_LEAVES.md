@@ -41,7 +41,15 @@ and all-ones gate words) at two module bases, comparing registers and memory in 
 root is compared on 1,024 cases (512 per base) with all instruction offsets visited; the run
 was repeated with undefined-behavior trap instrumentation.
 
-## Limits
+## Runtime evidence and limits
 
-No recorded vanilla session was checked for these functions being reached, and no runtime
-parity is claimed. The globals are unexplained.
+Isolated native Linux replays (not the official Windows gate) of four recorded duel sessions
+(`sessao_20261214_231419`, `232837`, `234557`, `224858`) with these swaps compiled in
+reached four of the ten: AlwaysFalseStubA, AlwaysTrueStubD, ClearUnknownBlock111CC0 and
+ReadUnknown00IfUnknown04. Their final-frame captures were byte-identical to the same replays
+with all swaps off. In those replays the title swaps and the `libduel_draw` swaps were
+excluded (the former change the title menu on purpose; the latter crash duel sessions on this
+Linux build for a reason not yet isolated). Capture equality shows the reached calls did not
+change the displayed result; it is not a per-call comparison, because these swaps declare no
+purity or regions and so `TF_DECOMP_VERIFY` does not check them. The other six were not reached.
+The globals are unexplained.
