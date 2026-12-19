@@ -148,3 +148,21 @@ python3 tools/test/tf1effects/callback_queries/compare.py /path/to/libduel_eng.p
 ```
 
 Use a specific claim number (89–95) for one PR or the default auto mode for whichever groups are present. Use `--group all` only after all seven are integrated. Requires Python 3, g++, zlib development headers and the contributor's original EU PRX. The fixture header is a host test double, not a replacement for the real `duel_data.h`. Callees have controlled return values, without arbitrary register clobbering or side effects. Instruction reach is not complete path or input-domain coverage. No full guest-memory, all-register, full composition, runtime, plugin or full relocation equivalence is asserted. The real-header/full Recomp build, official full-tree registration scan and vanilla/plugin runtime replay remain pending. No automatic runtime verification flags are set.
+
+## Reading player queries
+
+For a source byte of `0xA5`, the owner is 1 and the opponent is 0.
+At module offsets `0x15B70` and `0x15B44` both queries retain the context in
+argument 0. The owner query passes 1 in argument 1 and leaves `0xA5` in r2.
+The opponent query passes 0 in argument 1 and leaves 1 in r2. Both test
+the signed result of the same callee at `0x49480`.
+
+| Returned word | Positive | Nonzero | At least two |
+| --- | --- | --- | --- |
+| 0xFFFFFFFF | false | true | false |
+| 0 | false | false | false |
+| 1 | true | true | false |
+| 2 | true | true | true |
+
+At offset `0x76C34` the two player words are added modulo 2^32 before
+testing the result. Inputs 1 and `0xFFFFFFFF` therefore return zero.

@@ -25,40 +25,66 @@ inline uint32_t evaluate(uint32_t value, Result policy) {
     }
     return 0;
 }
-inline uint32_t sourceByte(SwapCtx &x) { return x.at<uint8_t>(x.arg(0)+2); }
-inline uint32_t owner(SwapCtx &x) { return sourceByte(x)&1u; }
+
+// The source byte contains more than the owner bit. Several entries
+// expose the entire byte to the callee in the result register.
+inline uint32_t sourceByte(SwapCtx &x) { return x.at<uint8_t>(x.arg(0) + 2); }
+inline uint32_t owner(SwapCtx &x) { return sourceByte(x) & 1u; }
+inline uint32_t sourceZoneIndex(uint32_t source) { return (source >> 1) & 31u; }
 inline bool sourceOwnerMatchesTurn(SwapCtx &x) {
-    return owner(x)==x.at<uint32_t>(x.addr(offsetOf(kDuelTurnPlayer)));
+    return owner(x) == x.at<uint32_t>(x.addr(offsetOf(kDuelTurnPlayer)));
 }
 inline void sourceOwnerDifferent(SwapCtx &x) { x.ret(!sourceOwnerMatchesTurn(x)); }
 
-/* These queries deliberately preserve the raw source byte in r2 at the
- * native call boundary; only the selected argument is reduced to bit 0. */
-template<uint32_t Fn, OwnerArg Where, Result Policy> void ownerQuery(SwapCtx &x) {
-    GuestStack frame(x,16);
-    const uint32_t source=sourceByte(x);
+// Some callees take the player directly. Others need the original context
+// followed by the player. Preserve all remaining arguments in either case.
+template<OwnerArg Where>
+uint32_t queryPlayer(SwapCtx &x, uint32_t callee, uint32_t player) {
+    if constexpr (Where == OwnerArg::First)
+        return contextCall(x, callee, player, x.arg(1), x.arg(2), x.arg(3));
+    else
+        return contextCall(x, callee, x.arg(0), player, x.arg(2), x.arg(3));
+}
+
+template<uint32_t Fn, OwnerArg Where, Result Policy>
+void ownerQuery(SwapCtx &x) {
+    GuestStack frame(x, 16);
+    const uint32_t source = sourceByte(x);
     x.ret(source);
-    const uint32_t value=contextCall(x,Fn,Where==OwnerArg::First?source&1u:x.arg(0),
-        Where==OwnerArg::Second?source&1u:x.arg(1),x.arg(2),x.arg(3));
-    x.ret(evaluate(value,Policy));
+    const uint32_t result = queryPlayer<Where>(x, Fn, source & 1u);
+    x.ret(evaluate(result, Policy));
 }
-template<uint32_t Fn, uint32_t Criterion, Result Policy> void ownerCriterion(SwapCtx &x) {
-    GuestStack frame(x,16);
-    const uint32_t source=sourceByte(x);
+
+template<uint32_t Fn, uint32_t Criterion, Result Policy>
+void ownerCriterion(SwapCtx &x) {
+    GuestStack frame(x, 16);
+    const uint32_t source = sourceByte(x);
     x.ret(source);
-    x.ret(evaluate(contextCall(x,Fn,source&1u,Criterion,x.arg(2),x.arg(3)),Policy));
+    const uint32_t result = contextCall(x, Fn, source & 1u, Criterion, x.arg(2), x.arg(3));
+    x.ret(evaluate(result, Policy));
 }
-template<uint32_t Fn, Result Policy> void plainQuery(SwapCtx &x) {
-    GuestStack frame(x,16);
-    x.ret(evaluate(contextCall(x,Fn,x.arg(0),x.arg(1),x.arg(2),x.arg(3)),Policy));
+
+// Even a fixed result policy must run the callee for its side effects.
+template<uint32_t Fn, Result Policy>
+void plainQuery(SwapCtx &x) {
+    GuestStack frame(x, 16);
+    const uint32_t result = contextCall(x, Fn, x.arg(0), x.arg(1), x.arg(2), x.arg(3));
+    x.ret(evaluate(result, Policy));
 }
-template<uint32_t Fn, uint32_t Criterion, Result Policy> void fixedFirstQuery(SwapCtx &x) {
-    GuestStack frame(x,16);
-    x.ret(evaluate(contextCall(x,Fn,Criterion,x.arg(1),x.arg(2),x.arg(3)),Policy));
+
+template<uint32_t Fn, uint32_t Criterion, Result Policy>
+void fixedFirstQuery(SwapCtx &x) {
+    GuestStack frame(x, 16);
+    const uint32_t result = contextCall(x, Fn, Criterion, x.arg(1), x.arg(2), x.arg(3));
+    x.ret(evaluate(result, Policy));
 }
-/* The criterion is a guest code address, not a host callback pointer. */
-template<uint32_t Callback, Result Policy> void callbackQuery(SwapCtx &x) {
-    GuestStack frame(x,16);
-    x.ret(evaluate(contextCall(x,0x491C8,x.arg(0),x.addr(Callback),x.arg(2),x.arg(3)),Policy));
+
+template<uint32_t Callback, Result Policy>
+void callbackQuery(SwapCtx &x) {
+    GuestStack frame(x, 16);
+    constexpr uint32_t queryWithCallback = 0x491C8;
+    const uint32_t guestCallback = x.addr(Callback);
+    const uint32_t result = contextCall(x, queryWithCallback, x.arg(0), guestCallback, x.arg(2), x.arg(3));
+    x.ret(evaluate(result, Policy));
 }
 } // namespace duel_eng::callback_query
