@@ -4,9 +4,9 @@
 #include "effect_context.h"
 #include <stddef.h>
 namespace duel_eng::conditional_dispatch {
-constexpr uint32_t kPhase = 0x111C6C; // kDuelPhase relative to the EU module base
-constexpr uint32_t kPlayerRecordWord = 0x10E4F8; // native per-player word, exact meaning unresolved
-constexpr uint32_t kRecordStride = 0xFAC;
+constexpr uint32_t kPhase = offsetOf(kDuelPhase);
+constexpr uint32_t kPlayerRecordWord = offsetOf(kDuelPlayerRecords) + kRecordHandCount;
+constexpr uint32_t kRecordStride = kPlayerRecordStride;
 constexpr uint32_t kFailure = 0xFFFFFFFFu;
 constexpr uint32_t kBattleCoordinateA = 0x10C5A4;
 constexpr uint32_t kBattleCoordinateB = 0x10C5C0;
@@ -35,21 +35,25 @@ struct CallbackSourceBytes {
 };
 static_assert(offsetof(CallbackSourceBytes, sourceLow)==2, "packed source byte");
 static_assert(offsetof(CallbackSourceBytes, payloadByte21)==21, "payload byte");
-inline CallbackSourceBytes &contextBytes(SwapCtx &x,uint32_t address) { return x.at<CallbackSourceBytes>(address); }
+inline CallbackSourceBytes &contextBytes(SwapCtx &x, uint32_t address) { return x.at<CallbackSourceBytes>(address); }
 
-inline uint32_t source(SwapCtx &x) { return contextBytes(x,x.arg(0)).sourceLow; }
+inline uint32_t source(SwapCtx &x) { return contextBytes(x, x.arg(0)).sourceLow; }
 inline uint32_t event(SwapCtx &x) { return (x.at<EffectSourceHalfword>(x.arg(0)).packedSource>>6)&63u; }
 inline uint32_t phase(SwapCtx &x) { return x.at<uint32_t>(x.addr(kPhase)); }
-inline uint32_t call(SwapCtx &x,uint32_t fn) { return contextCall(x,fn,x.arg(0),x.arg(1),x.arg(2),x.arg(3)); }
-inline uint32_t callOwner(SwapCtx &x,uint32_t fn,uint32_t s,uint32_t a1) {
-    x.ret(s); return contextCall(x,fn,s&1u,a1,x.arg(2),x.arg(3));
+inline uint32_t call(SwapCtx &x, uint32_t fn) { return contextCall(x, fn, x.arg(0), x.arg(1), x.arg(2), x.arg(3)); }
+inline uint32_t callOwner(SwapCtx &x, uint32_t fn, uint32_t s, uint32_t a1) {
+    x.ret(s); return contextCall(x, fn, s&1u, a1, x.arg(2), x.arg(3));
 }
 /* The second helper sees the original context and second argument, but the
  * other argument registers and r2 left by the first native call. */
-template<uint32_t Gate,uint32_t Next,uint32_t Failure=0> void guardedDispatch(SwapCtx &x) {
-    GuestStack frame(x,16);
-    const uint32_t context=x.arg(0),argument=x.arg(1);
-    if (!call(x,Gate)) { x.ret(Failure); return; }
-    x.ret(contextCall(x,Next,context,argument,x.arg(2),x.arg(3)));
+template<uint32_t Gate, uint32_t Next, uint32_t Failure = 0>
+void guardedDispatch(SwapCtx &x) {
+    GuestStack frame(x, 16);
+    const uint32_t context = x.arg(0), argument = x.arg(1);
+    if (!call(x, Gate)) {
+        x.ret(Failure);
+        return;
+    }
+    x.ret(contextCall(x, Next, context, argument, x.arg(2), x.arg(3)));
 }
 } // namespace duel_eng::conditional_dispatch
