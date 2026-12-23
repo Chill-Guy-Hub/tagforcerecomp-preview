@@ -31,13 +31,18 @@ static_assert(offsetof(LessonDuelSetup, kind) == 0x118 && offsetof(LessonDuelSet
 void startLessonDuel(SwapCtx &x, uint8_t kind) {
     GuestStack frame(x, kLessonDuelStackBytes);
     const uint32_t settingsAddress = frame.addr() + kLessonDuelSetupOffset;
-    x.callNid(ehsys::nid::MemSet, settingsAddress, 0, kLessonDuelSetupBytes);
+    /* The generated code sets only r4-r6 here; preserve r7-r11 for PrepareDuel. */
+    x.c->r[4] = settingsAddress;
+    x.c->r[5] = 0;
+    x.c->r[6] = kLessonDuelSetupBytes;
+    x.callNidKeepRegs(ehsys::nid::MemSet);
 
     LessonDuelSetup &settings = x.at<LessonDuelSetup>(settingsAddress);
-    settings.kind = kind;
-    settings.stage = datum<uint8_t>(x, kLessonDuelStageSource);
+    x.c->r[2] = kind;
+    settings.kind = (uint8_t)x.c->r[2];
+    x.c->r[2] = datum<uint32_t>(x, kLessonDuelStageSource);
+    settings.stage = (uint8_t)x.c->r[2];
 
-    /* Keep r5-r11 from MemSet: the original leaves those values in place for this call. */
     x.c->r[4] = settingsAddress;
     x.callNidKeepRegs(ehsys::nid::PrepareDuel);
 }
